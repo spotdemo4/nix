@@ -1308,11 +1308,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795808304,
-        "narHash": "sha256-sd2gyZo9nkRwmQQ831LYZndxsoTELjn4Ju9p2VZk+Lw=",
+        "lastModified": 1795887631,
+        "narHash": "sha256-sxz9b94iJ8MFp+lDtTba9KwfGzZlVtyOG71zkO+G6k4=",
         "owner": "spotdemo4",
         "repo": "trevpkgs",
-        "rev": "9299a39516678a6c2d43d3177eaea5ed94deec82",
+        "rev": "289e3b2653aea5f97cd11e9c2cc94120b8d5ec71",
         "type": "github"
       },
       "original": {
