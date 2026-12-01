@@ -1282,16 +1282,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1795644129,
-        "narHash": "sha256-BURSq+XFDfBOn5Lx9oKyZulCln/njkrUFhi+4zYQG5M=",
-        "ref": "refs/tags/v0.6.3",
-        "rev": "11edbe3fc51218ac9a0774f3d416cfa61a11ef87",
+        "lastModified": 1796076405,
+        "narHash": "sha256-b1CNd0Q73cGfjHCX5NNTtbvPIDdbv+EH6tqZ2xnHodY=",
+        "ref": "refs/tags/v0.6.4",
+        "rev": "43669b61dcfbb140cd8b4625715fcb98604f3158",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/TrevDesk"
       },
       "original": {
-        "ref": "refs/tags/v0.6.3",
+        "ref": "refs/tags/v0.6.4",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/TrevDesk"
