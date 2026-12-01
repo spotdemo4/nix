@@ -50,7 +50,7 @@ in
 {
   options.trev.containers.niks3 = {
     enable = mkEnableOption "Niks3 container";
-    image = mkImageOption "ghcr.io/mic92/niks3:main@sha256:ef9d87da4706711ec2c7f8bac31ee47d98962e5d301d4c78f09eb65fce786791";
+    image = mkImageOption "ghcr.io/mic92/niks3:main@sha256:2e8541267031a73a362061f5fe5c989ca0d1506b784fbce1ba16044ef2c4efc9";
 
     domain = mkOption {
       type = types.str;

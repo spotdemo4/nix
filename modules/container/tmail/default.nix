@@ -24,7 +24,7 @@ in
   options.trev.containers.tmail = {
     enable = mkEnableOption "TMail web client container";
 
-    image = mkImageOption "ghcr.io/linagora/tmail-web:v0.42.1@sha256:6dbbdc0c1470e15473443c7b6dc176ec833ef7795a5a8ae6b58299cd8f9d57d3";
+    image = mkImageOption "ghcr.io/linagora/tmail-web:v0.43.0@sha256:d6641998348c748bf0a97fb234c41e4abc02fe9311ecd3a9f34b2c700bd9b1de";
 
     serverUrl = mkOption {
       type = types.str;
