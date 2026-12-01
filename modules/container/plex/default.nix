@@ -23,7 +23,7 @@ in
 {
   options.trev.containers.plex = {
     enable = mkEnableOption "Plex container";
-    image = mkImageOption "lscr.io/linuxserver/plex:1.43.5@sha256:31e4c2de666cd130bc389133b6c63af08912559d992370e52822f8f229185aef";
+    image = mkImageOption "lscr.io/linuxserver/plex:1.43.5@sha256:e9a7eb6f771e25099d09a6f8fbdbcc6fe0a1366287236685f3256c2e9304d73f";
     uid = mkOption {
       type = types.int;
       default = 1000;
