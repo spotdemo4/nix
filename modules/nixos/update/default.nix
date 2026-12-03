@@ -121,6 +121,8 @@ in
       };
     };
 
+    session.enable = lib.mkEnableOption "a greeter session that runs `update` before starting Hyprland";
+
     wrapper = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -267,6 +269,27 @@ in
         '';
       };
 
+      updateSession = pkgs.writeShellApplication {
+        name = "update-session";
+        runtimeInputs = [ updateNow ];
+        text = ''
+          update || read -rp "update failed, press enter to continue" || true
+          exec start-hyprland
+        '';
+      };
+
+      updateSessionDesktop = pkgs.writeTextFile {
+        name = "update-session-desktop";
+        destination = "/share/wayland-sessions/update.desktop";
+        text = ''
+          [Desktop Entry]
+          Name=Hyprland (update first)
+          Exec=${lib.getExe updateSession}
+          Type=Application
+        '';
+        passthru.providedSessions = [ "update" ];
+      };
+
       updateLogs = pkgs.writeShellApplication {
         name = "update-logs";
         runtimeInputs = [ pkgs.systemd ];
@@ -291,6 +314,8 @@ in
         updateNow
         updateLogs
       ];
+
+      services.displayManager.sessionPackages = lib.optional cfg.session.enable updateSessionDesktop;
 
       systemd.services =
         let
