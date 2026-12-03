@@ -5,6 +5,7 @@
     "bash": true,
     "catppuccin-icons": true,
     "dockerfile": true,
+    "elixir": true,
     "emmet": true,
     "erlang": true,
     "git-firefly": true,

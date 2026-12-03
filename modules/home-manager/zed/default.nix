@@ -42,6 +42,7 @@ in
       extensions = [
         "bash"
         "dockerfile"
+        "elixir"
         "emmet"
         "erlang"
         "git-firefly"
