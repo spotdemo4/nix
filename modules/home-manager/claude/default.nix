@@ -375,6 +375,9 @@ in
         skillOverrides."claude-api" = "off";
         workflowSizeGuideline = "medium";
         env = {
+          # The built-in /ship (and /steward) can't be shadowed, so it keeps our
+          # skills/ship.md from loading. It is also GitHub-only and won't watch in bypass mode.
+          CLAUDE_CODE_DISABLE_SHIP = "1";
           CLAUDE_CODE_MAX_RETRIES = "15";
           CLAUDE_CODE_MAX_OUTPUT_TOKENS = toString cfg.maxOutputTokens;
         };
