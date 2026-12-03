@@ -226,9 +226,10 @@ in
     gnome.gnome-keyring.enable = true;
     greetd = {
       enable = true;
+      useTextGreeter = true;
       settings.default_session = {
         user = "trev";
-        command = "${pkgs.greetd}/bin/agreety --cmd start-hyprland";
+        command = "${pkgs.tuigreet}/bin/tuigreet --time --cmd start-hyprland --sessions ${config.services.displayManager.sessionData.desktops}/share/wayland-sessions";
       };
     };
     openssh = {
@@ -336,6 +337,7 @@ in
       hostname = hostname;
       user = "trev";
       idle.enable = true;
+      session.enable = true;
     };
   };
 

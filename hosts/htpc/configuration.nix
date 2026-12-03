@@ -191,6 +191,7 @@
     gnome.gnome-keyring.enable = true;
     greetd = {
       enable = true;
+      useTextGreeter = true;
       settings = {
         initial_session = {
           user = "trev";
@@ -198,7 +199,7 @@
         };
         default_session = {
           user = "trev";
-          command = "${pkgs.greetd}/bin/agreety --cmd start-hyprland";
+          command = "${pkgs.tuigreet}/bin/tuigreet --time --cmd start-hyprland --sessions ${config.services.displayManager.sessionData.desktops}/share/wayland-sessions";
         };
       };
     };
@@ -289,6 +290,7 @@
       hostname = hostname;
       user = "trev";
       idle.enable = true;
+      session.enable = true;
     };
   };
   nixpkgs.config.allowUnfree = true;
