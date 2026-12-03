@@ -242,6 +242,11 @@ in
           url = forgejo "llc" "pr-tracker";
         }
         {
+          name = "protovalidate-erlang";
+          path = "~/dev/protovalidate-erlang";
+          url = forgejo "llc" "protovalidate-erlang";
+        }
+        {
           name = "QuantaTrack";
           path = "~/dev/QuantaTrack";
           url = forgejo "quanta" "QuantaTrack";
