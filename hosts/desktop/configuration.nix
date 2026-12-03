@@ -49,7 +49,7 @@ in
     networkmanagerapplet
     nix-tree
     nmap
-    nvtopPackages.intel
+    nvtop
     obs-studio
     obsidian
     onlyoffice-desktopeditors
