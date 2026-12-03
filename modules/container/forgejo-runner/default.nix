@@ -7,8 +7,11 @@
 }:
 let
   inherit (lib)
+    all
     concatStringsSep
+    elem
     filterAttrs
+    getExe
     hasInfix
     mapAttrs'
     mapAttrsToList
@@ -18,6 +21,8 @@ let
     mkOption
     nameValuePair
     optional
+    optionalAttrs
+    optionals
     recursiveUpdate
     types
     unique
@@ -34,6 +39,30 @@ let
   settingsFormat = pkgs.formats.yaml { };
   refs = mapAttrsToList (_: instance: instance.ref) enabledInstances;
   volumeNames = mapAttrsToList (_: instance: instance.volumeName) enabledInstances;
+
+  # also the cache server's default, so it matches the runners' cache proxies
+  image = "code.forgejo.org/forgejo/runner:13.3.0@sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015";
+
+  # one cache server shared by every instance, so actions/cache entries saved by a job
+  # on one runner are found by jobs on the others
+  cache = cfg.cacheServer;
+  cacheRef = "forgejo-runner-cache";
+  cacheSecretService = "forgejo-runner-cache-secret";
+  cacheSecretFile = "/var/lib/forgejo-runner-cache/secret";
+  # the runners' cache proxies and the server authenticate to each other with this secret;
+  # it never leaves the host, so generate it here instead of keeping it in agenix
+  generateCacheSecret = pkgs.writeShellApplication {
+    name = "forgejo-runner-cache-secret";
+    runtimeInputs = [ pkgs.openssl ];
+    text = ''
+      if [ ! -s ${cacheSecretFile} ]; then
+        umask 077
+        mkdir -p "$(dirname ${cacheSecretFile})"
+        openssl rand -hex 64 > ${cacheSecretFile}
+      fi
+    '';
+  };
+  cacheSettings.secret_url = "file:/cache-secret";
   entrypoint = pkgs.writeText "forgejo-runner-entrypoint.sh" ''
     set -eu
 
@@ -66,6 +95,18 @@ in
   options.trev.containers.forgejo-runner = {
     enable = mkEnableOption "Forgejo runner container instances";
 
+    cacheServer = {
+      enable = mkEnableOption "one actions/cache server shared by every instance, instead of one per instance";
+
+      image = mkImageOption image;
+
+      port = mkOption {
+        type = types.port;
+        default = 8099;
+        description = "Port the cache server listens on, published on the host's loopback only.";
+      };
+    };
+
     instances = mkOption {
       default = { };
       description = "Forgejo runner container instances.";
@@ -76,7 +117,7 @@ in
             options = {
               enable = mkEnableOption "the ${name} Forgejo runner container";
 
-              image = mkImageOption "code.forgejo.org/forgejo/runner:13.3.0@sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015";
+              image = mkImageOption image;
 
               url = mkOption {
                 type = types.str;
@@ -168,6 +209,17 @@ in
             assertion = builtins.length volumeNames == builtins.length (unique volumeNames);
             message = "Enabled Forgejo runner instances must have unique volume names";
           }
+          {
+            assertion = !cache.enable || hasInfix "@sha256:" cache.image;
+            message = "trev.containers.forgejo-runner.cacheServer.image must be pinned by digest";
+          }
+          {
+            # the cache server is only published on the host's loopback
+            assertion =
+              !cache.enable
+              || all (instance: elem "host" instance.networks) (builtins.attrValues enabledInstances);
+            message = "trev.containers.forgejo-runner.cacheServer requires every enabled instance to use the host network";
+          }
         ];
     }
 
@@ -177,13 +229,20 @@ in
           name: instance:
           let
             configFile = settingsFormat.generate "forgejo-runner-${name}.yaml" (
-              recursiveUpdate instance.settings {
-                runner = {
-                  file = "/data/.runner";
-                  inherit (instance) capacity labels;
-                };
-                container.docker_host = "unix:///var/run/docker.sock";
-              }
+              recursiveUpdate instance.settings (
+                {
+                  runner = {
+                    file = "/data/.runner";
+                    inherit (instance) capacity labels;
+                  };
+                  container.docker_host = "unix:///var/run/docker.sock";
+                }
+                // optionalAttrs cache.enable {
+                  cache = cacheSettings // {
+                    external_server = "http://127.0.0.1:${toString cache.port}/";
+                  };
+                }
+              )
             );
           in
           nameValuePair instance.ref {
@@ -204,21 +263,82 @@ in
                 "${configFile}:/config.yaml:ro"
                 "${entrypoint}:/entrypoint.sh:ro"
                 "${volumes.${instance.volumeName}.ref}:/data"
-              ];
+              ]
+              ++ optional cache.enable "${cacheSecretFile}:/cache-secret:ro";
               networks = instance.networks;
               user = "0";
               workdir = "/data";
             };
 
+            # the runner needs the secret file to start, but can run jobs without the cache server
             unitConfig = {
-              Requires = "docker.service docker.socket";
-              After = "docker.service docker.socket";
+              Requires = [
+                "docker.service"
+                "docker.socket"
+              ]
+              ++ optional cache.enable "${cacheSecretService}.service";
+              Wants = optional cache.enable "${cacheRef}.service";
+              After = [
+                "docker.service"
+                "docker.socket"
+              ]
+              ++ optionals cache.enable [
+                "${cacheSecretService}.service"
+                "${cacheRef}.service"
+              ];
               PartOf = "docker.service docker.socket";
             };
           }
         ) enabledInstances;
 
         volumes = mapAttrs' (_: instance: nameValuePair instance.volumeName { }) enabledInstances;
+      };
+    })
+
+    (mkIf (cache.enable && enabledInstances != { }) {
+      systemd.services.${cacheSecretService} = {
+        description = "Generate the secret shared by the Forgejo runners and their cache server";
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = getExe generateCacheSecret;
+        };
+      };
+
+      virtualisation.quadlet = {
+        containers.${cacheRef} = {
+          containerConfig = mkContainer {
+            image = cache.image;
+            pull = "missing";
+            entrypoint = "/bin/forgejo-runner";
+            exec = [
+              "cache-server"
+              "--config"
+              "/config.yaml"
+            ];
+            volumes = [
+              "${
+                settingsFormat.generate "forgejo-runner-cache.yaml" {
+                  cache = cacheSettings // {
+                    dir = "/data";
+                    inherit (cache) port;
+                  };
+                }
+              }:/config.yaml:ro"
+              "${cacheSecretFile}:/cache-secret:ro"
+              "${volumes.${cacheRef}.ref}:/data"
+            ];
+            publishPorts = [ "127.0.0.1:${toString cache.port}:${toString cache.port}" ];
+            user = "0";
+          };
+
+          unitConfig = {
+            Requires = "${cacheSecretService}.service";
+            After = "${cacheSecretService}.service";
+          };
+        };
+
+        volumes.${cacheRef} = { };
       };
     })
   ]);

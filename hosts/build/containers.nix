@@ -47,6 +47,7 @@ in
   trev.containers = {
     forgejo-runner = {
       enable = true;
+      cacheServer.enable = true;
       # Registered instance-wide, so they take jobs from every user and organization
       instances = listToAttrs (
         imap1 (
