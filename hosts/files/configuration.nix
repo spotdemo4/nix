@@ -114,6 +114,11 @@
       "macos-26=blacksmith-6vcpu-macos-26"
       "macos-27=blacksmith-6vcpu-macos-27"
       "ubuntu-26.04-arm=blacksmith-4vcpu-ubuntu-2604-arm"
+      # The build and bench hosts' runners also take these, so ci-bridge only sends
+      # jobs to Blacksmith once they've waited overflowDelay for a free runner.
+      # ubuntu-latest is 26.04 in the dedicated runners' image too.
+      "ubuntu-26.04=blacksmith-4vcpu-ubuntu-2604"
+      "ubuntu-latest=blacksmith-4vcpu-ubuntu-2604"
     ];
     # Sets CI_BRIDGE_FORGEJO_TOKEN and CI_BRIDGE_GITHUB_TOKEN
     environmentFile = config.age.secrets."ci-bridge".path;
