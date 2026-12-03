@@ -9,10 +9,12 @@
 let
   keys = import (self + /secrets/keys.nix);
 
-  # expose /dev/kvm (passed through from proxmox) to sandboxed github runners
-  kvm = {
+  # expose /dev/kvm (passed through from proxmox) to sandboxed github runners,
+  # and run them at idle priority with nix-daemon, which does their builds
+  githubRunner = {
     PrivateDevices = false;
     DeviceAllow = [ "/dev/kvm rw" ];
+    Slice = "system-runner-shared.slice";
   };
 in
 {
@@ -201,7 +203,15 @@ in
   systemd.services.nix-daemon.serviceConfig = {
     MemoryHigh = "10G";
     CPUWeight = 20;
+    Slice = "system-runner-shared.slice";
   };
+
+  # The rarely used runners (GitHub, spindle, Gitea) and nix-daemon, which runs the GitHub
+  # jobs' builds and remote builds, share every CPU at idle priority: they only get time
+  # the Forgejo jobs, pinned to their own cores in containers.nix, leave unused.
+  # The "system-" prefix nests the slice under system.slice, so its IO caps still apply.
+  systemd.slices.system-runner-shared.sliceConfig.CPUWeight = "idle";
+  systemd.services.spindle.serviceConfig.Slice = "system-runner-shared.slice";
 
   # cap disk IO so builds don't starve the other containers on the hypervisor's nvme
   # "/" resolves to the rootfs block device at runtime; everything heavy runs under system.slice
@@ -238,7 +248,7 @@ in
       nodeRuntimes = [
         "node24"
       ];
-      serviceOverrides = kvm;
+      serviceOverrides = githubRunner;
     };
     chromium-android-desktop = {
       enable = true;
@@ -265,7 +275,7 @@ in
       nodeRuntimes = [
         "node24"
       ];
-      serviceOverrides = kvm;
+      serviceOverrides = githubRunner;
     };
   };
 
