@@ -157,6 +157,11 @@ in
           url = forgejo "llc" "bumper";
         }
         {
+          name = "certv6";
+          path = "~/dev/certv6";
+          url = forgejo "llc" "certv6";
+        }
+        {
           name = "ci-bridge";
           path = "~/dev/ci-bridge";
           url = forgejo "llc" "ci-bridge";
