@@ -29,7 +29,7 @@
 
     # determinate nix
     determinate = {
-      url = "github:DeterminateSystems/determinate/v3.24.3";
+      url = "github:DeterminateSystems/determinate/v3.24.4";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
