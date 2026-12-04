@@ -192,16 +192,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1795471337,
-        "narHash": "sha256-xXMoag0qRlCGTK3jGpkjKHssRPf6KT9PC0+tPGWrYoE=",
-        "ref": "refs/tags/v0.1.1",
-        "rev": "40cd6dae32a073315701296c93ed269e73db8784",
+        "lastModified": 1796407870,
+        "narHash": "sha256-JAheI1F5S18dnZrOXN+U6UORDkNvAL20bAlfEQKnqV4=",
+        "ref": "refs/tags/v0.1.2",
+        "rev": "383c49ff382ab2622d122a39fccb8ed8e71327d0",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/claude-caffeine"
       },
       "original": {
-        "ref": "refs/tags/v0.1.1",
+        "ref": "refs/tags/v0.1.2",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/claude-caffeine"
