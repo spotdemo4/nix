@@ -233,6 +233,8 @@ in
       # the router has no PCP or UPnP, inbound 443 is allowed manually
       pinhole = false;
       openFirewall = true;
+      # read the certificate and key for dev servers
+      users = [ "trev" ];
     };
     fwupd.enable = true;
     gnome.gnome-keyring.enable = true;

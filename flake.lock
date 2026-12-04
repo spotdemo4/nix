@@ -135,16 +135,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1796337049,
-        "narHash": "sha256-cbXRYb3OMvng74VGzowVI8N1At2lOuXNH1BdiNfxSoU=",
-        "ref": "refs/tags/v0.2.0",
-        "rev": "55e0abb2b9658075e890548e0f8c82f15271f1c3",
+        "lastModified": 1796399824,
+        "narHash": "sha256-XMkRN/H0MBJNsUBALs5Xwi1bhST2TSsE8/9CfiE7GxY=",
+        "ref": "refs/tags/v0.3.0",
+        "rev": "9d7865b657036ef454ae96e5671143e0bbb21f64",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/certv6"
       },
       "original": {
-        "ref": "refs/tags/v0.2.0",
+        "ref": "refs/tags/v0.3.0",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/certv6"
