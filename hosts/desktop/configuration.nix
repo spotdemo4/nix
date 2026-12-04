@@ -16,6 +16,7 @@ in
     (self + /modules/nixos/niks3)
     (self + /modules/nixos/update)
     inputs.trevdesk.nixosModules.default
+    inputs.certv6.nixosModules.default
   ];
 
   environment.systemPackages = with pkgs; [
@@ -222,6 +223,13 @@ in
   };
 
   services = {
+    # Let's Encrypt certificate for the global IPv6 address, in /var/lib/certv6
+    certv6 = {
+      enable = true;
+      agreeTos = true;
+      # the router has no PCP or UPnP, inbound 443 is allowed manually
+      pinhole = false;
+    };
     fwupd.enable = true;
     gnome.gnome-keyring.enable = true;
     greetd = {
