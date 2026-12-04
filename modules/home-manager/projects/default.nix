@@ -167,6 +167,16 @@ in
           url = forgejo "llc" "ci-bridge";
         }
         {
+          name = "claude-caffeine";
+          path = "~/dev/claude-caffeine";
+          url = forgejo "llc" "claude-caffeine";
+        }
+        {
+          name = "claude-unstuck";
+          path = "~/dev/claude-unstuck";
+          url = forgejo "llc" "claude-unstuck";
+        }
+        {
           name = "codex-action";
           path = "~/dev/codex-action";
           url = forgejo "llc" "codex-action";
@@ -197,6 +207,11 @@ in
           url = forgejo "llc" "glquic";
         }
         {
+          name = "h3";
+          path = "~/dev/h3";
+          url = forgejo "forks" "h3";
+        }
+        {
           name = "nix";
           path = "~/dev/nix";
           url = github "nix";
@@ -210,6 +225,11 @@ in
           name = "nix-init";
           path = "~/dev/nix-init";
           url = forgejo "llc" "nix-init";
+        }
+        {
+          name = "nix-progress";
+          path = "~/dev/nix-progress";
+          url = forgejo "llc" "nix-progress";
         }
         {
           name = "nix-shield";
@@ -252,6 +272,11 @@ in
           url = forgejo "llc" "protovalidate-erlang";
         }
         {
+          name = "pyrowave-webgpu";
+          path = "~/dev/pyrowave-webgpu";
+          url = forgejo "llc" "pyrowave-webgpu";
+        }
+        {
           name = "QuantaTrack";
           path = "~/dev/QuantaTrack";
           url = forgejo "quanta" "QuantaTrack";
@@ -272,9 +297,19 @@ in
           url = forgejo "llc" "solid-toast";
         }
         {
+          name = "stellantis-thin-client";
+          path = "~/dev/stellantis-thin-client";
+          url = forgejo "quanta" "stellantis-thin-client";
+        }
+        {
           name = "template/cpp";
           path = "~/dev/template/cpp";
           url = forgejo "template" "cpp";
+        }
+        {
+          name = "template/default";
+          path = "~/dev/template/default";
+          url = forgejo "template" "default";
         }
         {
           name = "template/gleam";
