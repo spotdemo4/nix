@@ -180,7 +180,7 @@
 
     # trevdesk
     trevdesk = {
-      url = "git+https://trev.zip/llc/TrevDesk?ref=refs/tags/v0.6.5&shallow=1";
+      url = "git+https://trev.zip/llc/TrevDesk?ref=refs/tags/v0.7.0&shallow=1";
       inputs = {
         systems.follows = "systems";
         nixpkgs.follows = "nixpkgs";
