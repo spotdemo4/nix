@@ -16,6 +16,7 @@ in
     (self + /modules/nixos/niks3)
     (self + /modules/nixos/update)
     inputs.trevdesk.nixosModules.default
+    inputs.certv6.nixosModules.default
   ];
 
   environment.systemPackages = with pkgs; [
@@ -154,7 +155,10 @@ in
     hostName = hostname;
     timeServers = [ "ntp-01.jeffgeerling.com" ];
     networkmanager.enable = true;
-    firewall.enable = false;
+    firewall = {
+      enable = true;
+      trustedInterfaces = [ "tailscale0" ];
+    };
     hosts = lan.hosts;
     nameservers = [
       "1.1.1.1"
@@ -222,6 +226,14 @@ in
   };
 
   services = {
+    # Let's Encrypt certificate for the global IPv6 address, in /var/lib/certv6
+    certv6 = {
+      enable = true;
+      agreeTos = true;
+      # the router has no PCP or UPnP, inbound 443 is allowed manually
+      pinhole = false;
+      openFirewall = true;
+    };
     fwupd.enable = true;
     gnome.gnome-keyring.enable = true;
     greetd = {
@@ -281,6 +293,7 @@ in
       enable = true;
       user = "trev";
       port = 8085;
+      openFirewall = true;
     };
   };
 

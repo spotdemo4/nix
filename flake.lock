@@ -122,6 +122,34 @@
         "type": "github"
       }
     },
+    "certv6": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "systems": [
+          "systems"
+        ],
+        "trevpkgs": [
+          "trevpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796337049,
+        "narHash": "sha256-cbXRYb3OMvng74VGzowVI8N1At2lOuXNH1BdiNfxSoU=",
+        "ref": "refs/tags/v0.2.0",
+        "rev": "55e0abb2b9658075e890548e0f8c82f15271f1c3",
+        "shallow": true,
+        "type": "git",
+        "url": "https://trev.zip/llc/certv6"
+      },
+      "original": {
+        "ref": "refs/tags/v0.2.0",
+        "shallow": true,
+        "type": "git",
+        "url": "https://trev.zip/llc/certv6"
+      }
+    },
     "ci-bridge": {
       "inputs": {
         "gomod2nix": "gomod2nix",
@@ -986,6 +1014,7 @@
         "agenix": "agenix",
         "catppuccin": "catppuccin",
         "catppuccin-zed-icons": "catppuccin-zed-icons",
+        "certv6": "certv6",
         "ci-bridge": "ci-bridge",
         "claude-caffeine": "claude-caffeine",
         "claude-unstuck": "claude-unstuck",

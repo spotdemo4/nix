@@ -156,6 +156,16 @@
       };
     };
 
+    # certv6
+    certv6 = {
+      url = "git+https://trev.zip/llc/certv6?ref=refs/tags/v0.2.0&shallow=1";
+      inputs = {
+        systems.follows = "systems";
+        nixpkgs.follows = "nixpkgs";
+        trevpkgs.follows = "trevpkgs";
+      };
+    };
+
     # tangled knot
     tangled = {
       # Keeps its own nixpkgs, which its Rust toolchain is pinned against.
