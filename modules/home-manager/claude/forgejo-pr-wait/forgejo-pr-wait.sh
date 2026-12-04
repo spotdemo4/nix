@@ -1,16 +1,18 @@
 # shellcheck shell=bash
 
 # Waits until a Forgejo pull request merges, closes, fails a check, gets changes requested,
-# or stops progressing.
+# or stops progressing. With --checks-only, it stops once the checks pass instead of also
+# waiting for requested reviews, for a PR that isn't meant to merge on its own.
 # FORGEJO_URL and FORGEJO_TOKEN_FILE are set by the Nix wrapper.
 #
 # Exit codes:
 #   0  merged
 #   1  a check failed
 #   2  not merging: checks passed (or none were reported) and no review is pending, but the
-#      PR stayed open
+#      PR stayed open. With --checks-only, a pending review doesn't hold this back.
 #   3  closed without merging
-#   4  stale auto-merge: scheduled only after the checks settled, so it will never fire
+#   4  stale auto-merge: scheduled only after the checks settled, so it will never fire.
+#      Never returned with --checks-only.
 #   5  changes requested: a reviewer's latest verdict on the head commit requests changes
 #   6  Forgejo API error: it stayed unreachable for 10 minutes, rejected a request (for example
 #      an unknown PR or a bad token), or the token file is unusable
@@ -20,15 +22,20 @@
 shopt -s inherit_errexit
 
 usage() {
-  printf 'usage: forgejo-pr-wait [-R owner/repo] <pr-number>\n' >&2
+  printf 'usage: forgejo-pr-wait [-R owner/repo] [--checks-only] <pr-number>\n' >&2
   exit 64
 }
 
 # Parsed by hand because getopts stops at the first operand, so `<pr> -R repo` would fail.
 repo=""
 pr=""
+checks_only=false
 while (($#)); do
   case "$1" in
+    --checks-only)
+      checks_only=true
+      shift
+      ;;
     -R)
       (($# >= 2)) || usage
       repo="$2"
@@ -228,16 +235,21 @@ while :; do
     exit 5
   fi
 
-  # A requested review, or a change request on an older commit, still needs a reviewer to act.
+  # A requested review, or a change request on an older commit, still needs a reviewer to act,
+  # unless only the checks matter.
   # Strict tests, so an unexpected empty value counts as unsettled rather than settled.
   if jq -e 'all(.status != "pending")' >/dev/null <<<"$checks" &&
-    jq -e 'all(.state == "APPROVED")' >/dev/null <<<"$reviews"; then
+    { [[ "$checks_only" == true ]] || jq -e 'all(.state == "APPROVED")' >/dev/null <<<"$reviews"; }; then
     settled_since="${settled_since:-$SECONDS}"
     if ((SECONDS - settled_since >= grace)); then
-      schedule="$(last_schedule)" || {
-        api_failed "$?"
-        continue
-      }
+      # Nothing is meant to merge the PR with --checks-only, so skip the schedule lookup.
+      schedule=null
+      if [[ "$checks_only" != true ]]; then
+        schedule="$(last_schedule)" || {
+          api_failed "$?"
+          continue
+        }
+      fi
       scheduled="$(jq '.type == "pull_scheduled_merge"' <<<"$schedule")"
       code=2
       if [[ "$scheduled" == true ]]; then
@@ -264,7 +276,7 @@ while :; do
       fi
       if [[ "$scheduled" == true ]]; then
         printf 'auto-merge: scheduled at %s\n' "$(jq -r .created_at <<<"$schedule")"
-      else
+      elif [[ "$checks_only" != true ]]; then
         printf 'auto-merge: not scheduled\n'
       fi
       printf 'mergeable: %s\n' "$(jq -r .mergeable <<<"$pr_json")"
