@@ -190,7 +190,11 @@
     services = {
       hypridle.enable = true;
       hyprpaper.enable = true;
-      t3code.enable = true;
+      # Reachable over Tailscale; the firewall only trusts tailscale0.
+      t3code = {
+        enable = true;
+        host = "0.0.0.0";
+      };
     };
   };
 }
