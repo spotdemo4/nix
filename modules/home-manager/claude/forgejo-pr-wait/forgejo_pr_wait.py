@@ -30,6 +30,7 @@ import argparse
 import http.client
 import itertools
 import json
+import os
 import re
 import subprocess
 import sys
@@ -441,6 +442,8 @@ def origin_repo():
 
 
 def read_token(path):
+    # The agenix secret path contains ${XDG_RUNTIME_DIR}, which a shell would expand.
+    path = os.path.expandvars(path)
     try:
         with open(path, encoding="utf-8") as file:
             token = file.read().rstrip("\n")
