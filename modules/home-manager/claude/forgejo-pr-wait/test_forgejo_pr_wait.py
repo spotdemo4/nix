@@ -12,6 +12,7 @@ import json
 import os
 import tempfile
 import unittest
+import unittest.mock
 import urllib.error
 
 import forgejo_pr_wait as fpw
@@ -357,6 +358,15 @@ class ForgejoPrWaitTest(unittest.TestCase):
     def test_missing_token(self):
         os.remove(self.token_file)
         self.expect(fpw.Exit.API_ERROR, "could not read the Forgejo token")
+
+    def test_token_path_with_variable(self):
+        # home-manager's agenix module leaves ${XDG_RUNTIME_DIR} in the secret path.
+        directory, name = os.path.split(self.token_file)
+        self.token_file = os.path.join("${FORGEJO_PR_WAIT_TEST_DIR}", name)
+        with unittest.mock.patch.dict(
+            os.environ, {"FORGEJO_PR_WAIT_TEST_DIR": directory}
+        ):
+            self.expect(fpw.Exit.NOT_MERGING, "auto-merge: not scheduled")
 
     def test_usage(self):
         self.expect(fpw.Exit.USAGE, "invalid pr-number", argv=["x"])
