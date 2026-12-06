@@ -67,7 +67,6 @@ in
     tor-browser
     trev.helium
     trev.libvmaf-latest
-    trev.t3code
     unzip
     vesktop
     wget

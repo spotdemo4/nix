@@ -29,6 +29,7 @@
     (self + /modules/home-manager/projects)
     (self + /modules/home-manager/ssh)
     (self + /modules/home-manager/starship)
+    (self + /modules/home-manager/t3code)
     (self + /modules/home-manager/steam)
     (self + /modules/home-manager/vscode)
     (self + /modules/home-manager/waybar)
@@ -189,6 +190,7 @@
     services = {
       hypridle.enable = true;
       hyprpaper.enable = true;
+      t3code.enable = true;
     };
   };
 }
