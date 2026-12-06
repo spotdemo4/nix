@@ -22,6 +22,17 @@ in
     efi.canTouchEfiVariables = true;
   };
 
+  # Let the login user debug and profile their own benchmarks without sudo. This host
+  # has no other users, and CI jobs already run in privileged containers.
+  boot.kernel.sysctl = {
+    # gdb, strace and similar can attach to any process of the same user
+    "kernel.yama.ptrace_scope" = 0;
+    # perf can sample the kernel and whole CPUs, not just its own user-space code
+    "kernel.perf_event_paranoid" = -1;
+    # show kernel symbol addresses so perf can resolve kernel frames
+    "kernel.kptr_restrict" = 0;
+  };
+
   determinate.enable = false;
   documentation.enable = false;
 
@@ -33,9 +44,12 @@ in
   environment = {
     defaultPackages = lib.mkForce [ ];
     systemPackages = with pkgs; [
+      gdb
       git
       hyperfine
       numactl
+      perf
+      strace
     ];
   };
 

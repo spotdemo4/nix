@@ -92,7 +92,10 @@ let
         so each hyperfine command needs its own quotes inside them.
       - Copied paths aren't GC roots, and the weekly garbage collection can remove them
         while no benchmark runs. Copy right before benchmarking; recopying is cheap.
-      - git, hyperfine and numactl are installed; use nix shell nixpkgs#tool for others.
+      - gdb, git, hyperfine, numactl, perf and strace are installed; use nix shell
+        nixpkgs#tool for others.
+      - gdb, strace and perf work without sudo: they can attach to your own processes,
+        and perf can also sample the kernel and whole CPUs (perf record -C 3).
     '';
 
   benchRun = pkgs.writeShellApplication {
