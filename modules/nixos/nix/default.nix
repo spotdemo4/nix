@@ -14,4 +14,17 @@
   # flake registry. Without this, nix-shell uses Determinate's
   # extra-nix-path=nixpkgs=flake:https://flakehub.com/...
   nix.settings.nix-path = [ "nixpkgs=${inputs.nixpkgs}" ];
+
+  # Merged with the per-host `experimental-features` lists in hosts/*/configuration.nix
+  nix.settings.experimental-features = [
+    "ca-derivations"
+    "dynamic-derivations"
+    "recursive-nix"
+  ];
+
+  # Derivations that use recursive Nix must declare
+  # `requiredSystemFeatures = [ "recursive-nix" ]`, and the NixOS module sets
+  # `system-features` explicitly, so Nix never adds it on its own.
+  # `extra-` appends to that default instead of replacing it.
+  nix.settings.extra-system-features = [ "recursive-nix" ];
 }
