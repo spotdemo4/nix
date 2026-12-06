@@ -68,7 +68,7 @@ let
         lib.mapAttrsToList (conn: secret: "${conn}=${config.age.secrets.${secret}.path}") connections
       );
     };
-    text = builtins.readFile ./ci-register.sh;
+    text = builtins.readFile (self + /lib/forgejo-runner/register.sh);
   };
 
   job = pkgs.writeShellApplication {

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Registers the bench host's runner with each Forgejo scope, and declares its labels.
+# Registers a host's `forgejo-runner one-job` runner with each Forgejo scope, and declares its labels.
 # STATE, URL, NAME, VERSION, LABELS (registration form) and CONNECTIONS (name=token-file pairs)
 # are set by the Nix wrapper.
 

@@ -12,6 +12,7 @@ in
 {
   imports = [
     ./hardware.nix
+    ./ci.nix
     (self + /modules/nixos/gnome-auth-agent)
     (self + /modules/nixos/niks3)
     (self + /modules/nixos/update)
