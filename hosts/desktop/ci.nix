@@ -1,7 +1,8 @@
 # Runs Forgejo CI jobs on the desktop's second CCD while it isn't needed.
 #
-# - Job containers run at idle CPU priority on CCD1 (CPUs 8-15 and their SMT siblings), so
-#   the desktop always wins, and games keep CCD0's L3 cache to themselves.
+# - Job containers run on CCD1 (CPUs 8-15 and their SMT siblings), so games keep CCD0's
+#   L3 cache to themselves. They get high CPU priority there, so the desktop can't starve a
+#   running job: whatever else wants CCD1 mostly gets pushed onto CCD0.
 # - Each worker runs at most one job at a time with `forgejo-runner one-job`, on 2 cores of
 #   its own like the build host's runners, so concurrent jobs can't starve each other's tests.
 # - Workers only start a job while the desktop leaves their cores idle, and not once hypridle
@@ -41,7 +42,7 @@ let
   url = "https://trev.zip/";
   socket = "/run/podman/podman.sock";
   labels = (import (self + /lib/forgejo-runner/labels.nix) { inherit lib; }).forgejo;
-  slice = slot: "system-ci-${toString slot}.slice";
+  slice = slot: "ci-${toString slot}.slice";
 
   # scope -> registration token secret, matching the build host's runner
   connections = {
@@ -133,18 +134,20 @@ in
     _: secret: lib.nameValuePair secret { file = self + /secrets/${secret}.age; }
   ) connections;
 
-  # The "system-" prefix nests the slices under system.slice
+  # CPU weight only counts against sibling cgroups, so ci.slice sits at the top level, next
+  # to user.slice (the desktop session) and system.slice, which both have the default 100.
+  # The ci-N slots nest under it.
   systemd.slices = {
-    # only CPU time the desktop leaves unused, and a memory cap so jobs can't push it into OOM
-    system-ci.sliceConfig = {
-      CPUWeight = "idle";
+    # 10x the default CPU weight, and a memory cap so jobs can't push the desktop into OOM
+    ci.sliceConfig = {
+      CPUWeight = 1000;
       MemoryHigh = "24G";
       MemoryMax = "32G";
     };
   }
   // lib.listToAttrs (
     lib.imap1 (
-      slot: cpus: lib.nameValuePair "system-ci-${toString slot}" { sliceConfig.AllowedCPUs = cpus; }
+      slot: cpus: lib.nameValuePair "ci-${toString slot}" { sliceConfig.AllowedCPUs = cpus; }
     ) slotCPUs
   );
 
