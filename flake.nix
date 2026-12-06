@@ -251,11 +251,13 @@
               nil
               lua
               shellcheck
+              pyright
               action-validator
               zizmor
 
               # format
               nixfmt
+              ruff
               oxfmt
               treefmt
             ];
@@ -317,17 +319,7 @@
             '';
           };
 
-          forgejo-pr-wait = {
-            root = ./modules/home-manager/claude/forgejo-pr-wait;
-            packages = [
-              (pkgs.callPackage ./modules/home-manager/claude/forgejo-pr-wait {
-                tokenFile = pkgs.writeText "forgejo-token" "test";
-              })
-            ];
-            script = ''
-              bash forgejo-pr-wait.test.sh
-            '';
-          };
+          forgejo-pr-wait = ./modules/home-manager/claude/forgejo-pr-wait;
 
           actions = {
             root = ./.github;
@@ -350,6 +342,20 @@
             ];
             script = ''
               nixfmt --check "$file"
+            '';
+          };
+
+          python = {
+            root = ./.;
+            filter = file: file.hasExt "py";
+            packages = with pkgs; [
+              ruff
+              pyright
+            ];
+            script = ''
+              ruff format --check "$file"
+              ruff check "$file"
+              pyright "$file"
             '';
           };
 
@@ -392,6 +398,7 @@
           runtimeInputs = with pkgs; [
             oxfmt
             nixfmt
+            ruff
           ];
         };
 

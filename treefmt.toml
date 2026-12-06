@@ -8,3 +8,8 @@ includes = ["*.json", "*.yaml", "*.toml", "*.md", "*.mjs", "*.ts", "*.tsx"]
 [formatter.nix]
 command = "nixfmt"
 includes = ["*.nix"]
+
+[formatter.ruff]
+command = "ruff"
+options = ["format"]
+includes = ["*.py"]

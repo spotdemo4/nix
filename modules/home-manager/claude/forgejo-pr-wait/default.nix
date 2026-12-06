@@ -1,22 +1,26 @@
 {
-  writeShellApplication,
-  coreutils,
-  curl,
+  writers,
   git,
-  jq,
+  lib,
   tokenFile,
 }:
-writeShellApplication {
-  name = "forgejo-pr-wait";
-  runtimeInputs = [
-    coreutils
-    curl
-    git
-    jq
-  ];
-  text = ''
-    FORGEJO_URL="https://trev.zip"
-    FORGEJO_TOKEN_FILE="${tokenFile}"
-  ''
-  + builtins.readFile ./forgejo-pr-wait.sh;
-}
+writers.writePython3Bin "forgejo-pr-wait"
+  {
+    makeWrapperArgs = [
+      "--prefix"
+      "PATH"
+      ":"
+      (lib.makeBinPath [ git ])
+    ];
+    # Formatted by ruff, which wraps lines at 88 columns and breaks before binary operators.
+    flakeIgnore = [
+      "E203"
+      "E501"
+      "W503"
+    ];
+  }
+  (
+    builtins.replaceStrings [ "@forgejoUrl@" "@tokenFile@" ] [ "https://trev.zip" "${tokenFile}" ] (
+      builtins.readFile ./forgejo_pr_wait.py
+    )
+  )
