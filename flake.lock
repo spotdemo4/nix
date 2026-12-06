@@ -931,11 +931,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796561633,
-        "narHash": "sha256-fdmteoaO4wYH4Mvveen+f/pl4xEnkGqhucxi0AxL70Y=",
+        "lastModified": 1796591233,
+        "narHash": "sha256-o9Jf+f4yvw9IhW2LcrlVpV+CDjG5FZby7pY1e6UPnIY=",
         "owner": "nix-community",
         "repo": "NUR",
-        "rev": "92548d1a7ecd7c5311510e6ca969eda875f0c75f",
+        "rev": "242b40defae108108957adf64d7a84be003b70c6",
         "type": "github"
       },
       "original": {
@@ -996,11 +996,11 @@
     },
     "quadlet-nix": {
       "locked": {
-        "lastModified": 1793557434,
-        "narHash": "sha256-+MfKGbBtZ2Khe6qx1ePVxtDdh190sM25U64pBXRDXOM=",
+        "lastModified": 1796575557,
+        "narHash": "sha256-f/TfjgSAk5hwm/vLku7p2yYzXLBvrc8o3WuEcasPr60=",
         "owner": "SEIAROTg",
         "repo": "quadlet-nix",
-        "rev": "07e4bc60fa9a5872da69f86d1d57b474a086d6dd",
+        "rev": "b1ab23cc9daa0e293318516fc7b85a226e2dc1e7",
         "type": "github"
       },
       "original": {
@@ -1337,11 +1337,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796494267,
-        "narHash": "sha256-bLgyZgq+VEmUy5T0ShgZJhGOVoB/6uPDd7AVJAYoc8Y=",
+        "lastModified": 1796581482,
+        "narHash": "sha256-mrurXZA457v6Lr7FGi4h6n5oJ6JDD8UmsuYX4MzSNkQ=",
         "owner": "spotdemo4",
         "repo": "trevpkgs",
-        "rev": "3def42ffcd9d223f3adc5c9dd6fdb95716961a86",
+        "rev": "24279445dcabcdf94b38c3e12fef4f864bca428f",
         "type": "github"
       },
       "original": {
@@ -1385,11 +1385,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796508656,
-        "narHash": "sha256-aCCRGQjB/RYgGmHwBznaX4x7Cnrlmt21N9OVcECBipM=",
+        "lastModified": 1796591211,
+        "narHash": "sha256-HJQuYdmG6HpYdDmbUQjkPBdJLsnGzzohZmCywgIcszI=",
         "owner": "0xc000022070",
         "repo": "zen-browser-flake",
-        "rev": "3fbf7eed3c215aba7a64e37d4e75a28538d080b8",
+        "rev": "de14ed464de4f887db6b6679db3d3efa295deb41",
         "type": "github"
       },
       "original": {
