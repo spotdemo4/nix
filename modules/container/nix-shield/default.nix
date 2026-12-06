@@ -53,6 +53,11 @@ in
     trev.proxy.routes.nix-shield = {
       domains = [ cfg.domain ];
       inherit (cfg) port;
+      compress = [
+        "zstd"
+        "br"
+        "gzip"
+      ];
     };
 
     virtualisation.quadlet.containers.nix-shield.containerConfig = mkContainer {

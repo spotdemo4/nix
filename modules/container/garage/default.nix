@@ -110,6 +110,12 @@ in
           cfg.cacheDomain
         ];
         port = 3901;
+        # Garage never compresses; NARs are already zstd and range requests are skipped.
+        compress = [
+          "zstd"
+          "br"
+          "gzip"
+        ];
       };
       garage-admin = {
         domains = [ cfg.adminDomain ];

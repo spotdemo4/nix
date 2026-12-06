@@ -40,6 +40,11 @@ in
     trev.proxy.routes.pyrowave-webgpu = {
       domains = [ cfg.domain ];
       inherit (cfg) port;
+      compress = [
+        "zstd"
+        "br"
+        "gzip"
+      ];
     };
 
     virtualisation.quadlet.containers.pyrowave-webgpu.containerConfig = mkContainer {

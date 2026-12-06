@@ -103,12 +103,16 @@ let
         }
       )
     ) groups;
-  httpRoutes = certificateRoutes "hosts" (route: {
-    inherit (route) http3;
-    upstream_protocol = route.upstreamProtocol;
-    forwarded_headers = route.forwardedHeaders;
-    request_headers = route.requestHeaders;
-  });
+  httpRoutes = certificateRoutes "hosts" (
+    route:
+    {
+      inherit (route) http3;
+      upstream_protocol = route.upstreamProtocol;
+      forwarded_headers = route.forwardedHeaders;
+      request_headers = route.requestHeaders;
+    }
+    // optionalAttrs (route.compress != [ ]) { inherit (route) compress; }
+  );
   tlsRoutes = certificateRoutes "sni" (_: { });
 
   plainRoute =

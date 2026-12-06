@@ -78,6 +78,11 @@ in
   config = mkIf cfg.enable {
     trev.proxy.routes.dispatcharr = {
       inherit (cfg) domains port;
+      compress = [
+        "zstd"
+        "br"
+        "gzip"
+      ];
     };
 
     assertions = [
