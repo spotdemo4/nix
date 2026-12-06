@@ -96,6 +96,23 @@ let
           description = "Headers an http route sets on every request to the upstream; an empty value removes the header.";
         };
 
+        compress = mkOption {
+          type = types.listOf (
+            types.enum [
+              "zstd"
+              "br"
+              "gzip"
+            ]
+          );
+          default = [ ];
+          example = [
+            "zstd"
+            "br"
+            "gzip"
+          ];
+          description = "Encodings an http route compresses responses with, for clients that accept them, in order of preference; only enable it for upstreams whose responses don't mix secrets with attacker-controlled text (BREACH).";
+        };
+
         proxyProtocol = mkOption {
           type = types.bool;
           default = false;
@@ -139,6 +156,10 @@ in
         message = "trev.proxy.routes.${name} can only use an h2c upstream as an http route";
       }
       {
+        assertion = route.compress != [ ] -> route.protocol == "http";
+        message = "trev.proxy.routes.${name} can only compress responses as an http route";
+      }
+      {
         assertion = route.passthrough -> route.protocol == "http" || route.protocol == "tls";
         message = "trev.proxy.routes.${name} can only pass TLS through as an http or tls route";
       }
@@ -147,8 +168,12 @@ in
         # certificates nor change requests.
         assertion =
           route.passthrough
-          -> route.auth == null && route.upstreamProtocol == "http/1.1" && route.requestHeaders == { };
-        message = "trev.proxy.routes.${name} can't set auth, upstreamProtocol or requestHeaders as a passthrough route";
+          ->
+            route.auth == null
+            && route.upstreamProtocol == "http/1.1"
+            && route.requestHeaders == { }
+            && route.compress == [ ];
+        message = "trev.proxy.routes.${name} can't set auth, upstreamProtocol, requestHeaders or compress as a passthrough route";
       }
       {
         assertion = route.quicProxyProtocol -> route.passthrough && route.http3;

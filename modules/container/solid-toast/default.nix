@@ -40,6 +40,11 @@ in
     trev.proxy.routes.solid-toast = {
       domains = [ cfg.domain ];
       inherit (cfg) port;
+      compress = [
+        "zstd"
+        "br"
+        "gzip"
+      ];
     };
 
     virtualisation.quadlet.containers.solid-toast.containerConfig = mkContainer {

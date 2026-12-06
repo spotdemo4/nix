@@ -81,6 +81,11 @@ in
       domains = [ cfg.domain ];
       inherit (cfg) port;
       upstreamProtocol = "h2c";
+      compress = [
+        "zstd"
+        "br"
+        "gzip"
+      ];
     };
 
     virtualisation.quadlet = {
