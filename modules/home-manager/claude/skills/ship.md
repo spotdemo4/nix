@@ -1,13 +1,13 @@
 ---
 name: ship
-description: Commit the current changes on a branch, open a pull request, and follow it until CI passes or fails, or with --auto-merge until it merges
+description: Commit the current changes on a branch, open a pull request with auto-merge, and follow it until it merges or CI fails, or with --no-auto-merge until CI passes or fails
 disable-model-invocation: true
-argument-hint: "[--auto-merge] [optional notes for the commit or PR]"
+argument-hint: "[--no-auto-merge] [optional notes for the commit or PR]"
 ---
 
-Ship the current changes as a pull request and see it through CI.
+Ship the current changes as a pull request and see it through to merge.
 
-Auto-merge is off unless the user's notes at the end include `--auto-merge`. With it, also enable auto-merge and see the PR through to merge. The flag is an option, not part of the notes, so keep it out of the commit message and PR description. Steps marked "auto-merge only" are skipped when it is off.
+Auto-merge is on unless the user's notes at the end include `--no-auto-merge`. With it, don't enable auto-merge, and stop once the PR is through CI. The flag is an option, not part of the notes, so keep it out of the commit message and PR description. Steps marked "auto-merge only" are skipped when it is off.
 
 The repo's own instructions (`AGENTS.md`, `CLAUDE.md`, contributing guides) take precedence over the defaults below. Follow any rules they give for branch names, commit messages, commit trailers, merge methods, and checks that must pass before work is done.
 
