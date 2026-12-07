@@ -26,6 +26,7 @@
     "sql": true,
     "sqlmesh": true,
     "svelte": true,
+    "swift": true,
     "tombi": true,
     "toml": true,
     "tsgo": true,

@@ -63,6 +63,7 @@ in
         # pulls "sql" onto remote hosts; zed-industries/zed#60442
         "sqlmesh"
         "svelte"
+        "swift"
         "tombi"
         "toml"
         "tsgo"
