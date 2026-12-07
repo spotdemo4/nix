@@ -43,6 +43,8 @@ in
 
   environment.systemPackages = with pkgs; [
     git
+    # xterm-kitty, for SSH sessions from kitty
+    kitty.terminfo
   ];
 
   networking = {
