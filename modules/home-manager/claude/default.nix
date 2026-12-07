@@ -341,7 +341,23 @@ in
 
         Gitea and Forgejo resolve shorthand references such as `owner/repo#123` and `owner/repo@sha` against their own instance, so a shorthand that points at another forge (GitHub, GitLab, Codeberg from a self-hosted instance, and so on) renders as a broken link. In issues, pull requests, comments, reviews and release notes on Gitea or Forgejo, write every reference to an issue, pull request or commit on another forge as an explicit Markdown link with the full URL, keeping the shorthand as the link text: `[aiortc/aioquic#875](https://github.com/aiortc/aioquic/issues/875)`. Shorthands for issues and pull requests on the same instance, such as `#123` or `owner/repo#123`, are fine.
 
-        ${builtins.readFile (self + /lib/agents/bench.md)}'';
+        ${
+          lib.optionalString (config.trev.mcp.enable or false) ''
+            ## Rerunning Forgejo Actions
+
+            The Forgejo MCP server and `fj` have no way to rerun a workflow run or job, but the Forgejo API does (Forgejo 17 and later). To rerun a finished run on trev.zip, send a POST to its rerun endpoint with the Forgejo token:
+
+            ```sh
+            curl -sS -w '\n%{http_code}\n' -X POST -H "Authorization: token $(<"${config.trev.mcp.forgejoTokenFile}")" https://trev.zip/api/v1/repos/<owner>/<repo>/actions/runs/<run-id>/rerun
+            ```
+
+            - `<run-id>` is the run's database ID, which `list_workflow_runs` shows as `#26276 (run number 4420)`. It is not the run number in the web URL (`/actions/runs/4420`), which can also be the ID of an unrelated run. To find the ID for a web URL, pass its number as `run_number` to `list_workflow_runs`.
+            - To rerun a single job, and the jobs that depend on it, send the POST to `.../actions/jobs/<job-id>/rerun` instead, with the job's ID from `list_action_run_jobs`.
+            - A rerun that started answers 204 with an empty body. A run or job that hasn't finished answers 400 with "workflow is still running" or "job is still running": wait for it to finish rather than cancelling it to rerun it.
+            - `dispatch_workflow` is not a rerun. It starts a new run of a `workflow_dispatch` workflow on a branch or tag, not on the commit the failed run tested.
+
+          ''
+        }${builtins.readFile (self + /lib/agents/bench.md)}'';
 
       settings = {
         attribution = {
