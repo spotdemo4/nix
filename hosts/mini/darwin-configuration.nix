@@ -1,0 +1,88 @@
+# Mac mini (M6, 16 GB), running Forgejo CI jobs for macOS and, in a Linux VM, arm64 Linux.
+{
+  hostname,
+  pkgs,
+  self,
+  ...
+}:
+let
+  keys = import (self + /secrets/keys.nix);
+in
+{
+  imports = [
+    ./ci.nix
+    (self + /modules/darwin/update)
+  ];
+
+  nixpkgs.hostPlatform = "aarch64-darwin";
+
+  # Determinate Nix owns /etc/nix/nix.conf and the daemon; these go to /etc/nix/nix.custom.conf
+  determinateNix = {
+    customSettings = {
+      trusted-users = [
+        "root"
+        "trev"
+      ];
+      extra-substituters = [ "https://nix.trev.zip" ];
+      extra-trusted-public-keys = [ "trev:I39N/EsnHkvfmsbx8RUW+ia5dOzojTQNCTzKYij1chU=" ];
+      fallback = true;
+      warn-dirty = false;
+      # The store is on a case-sensitive volume (installed with `--case-sensitive`). Linux
+      # paths that differ only in case would otherwise be renamed, which breaks Linux builds
+      # with the Native Linux Builder, since it mounts this store.
+      use-case-hack = false;
+    };
+    # Determinate's Native Linux Builder builds the aarch64-linux closure of the runner VM
+    determinateNixd.builder.state = "enabled";
+  };
+  # the file the Determinate installer writes (with `--extra-conf "use-case-hack = false"`),
+  # which nix-darwin may replace
+  environment.etc."nix/nix.custom.conf".knownSha256Hashes = [
+    "199db93132a62beb9e54386f2fba43f1c8f70976758ad0d3e2c5feefb211fe77"
+  ];
+
+  environment.systemPackages = with pkgs; [
+    git
+  ];
+
+  networking = {
+    hostName = hostname;
+    computerName = hostname;
+    localHostName = hostname;
+  };
+
+  time.timeZone = "America/Detroit";
+
+  # It's a server: stay awake and come back after a power cut or a hang
+  power = {
+    sleep = {
+      computer = "never";
+      display = 10;
+      harddisk = "never";
+    };
+    restartAfterPowerFailure = true;
+    restartAfterFreeze = true;
+  };
+
+  services = {
+    openssh = {
+      enable = true;
+      extraConfig = ''
+        PasswordAuthentication no
+        KbdInteractiveAuthentication no
+      '';
+    };
+    tailscale.enable = true;
+  };
+
+  # follows main from /etc/nix-darwin; ./ci.nix waits for CI jobs to finish
+  trev.update.enable = true;
+
+  system.primaryUser = "trev";
+  users.users.trev = {
+    home = "/Users/trev";
+    openssh.authorizedKeys.keys = keys.sshClients ++ [ keys.devTrev ];
+  };
+
+  system.stateVersion = 6;
+}

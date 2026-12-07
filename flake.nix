@@ -33,6 +33,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # nix-darwin
+    nix-darwin = {
+      url = "github:nix-darwin/nix-darwin";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # home manager
     home-manager = {
       url = "github:nix-community/home-manager";
@@ -193,6 +199,7 @@
     {
       self,
       nixpkgs,
+      nix-darwin,
       quadlet-nix,
       determinate,
       home-manager,
@@ -204,6 +211,11 @@
       ...
     }@inputs:
 
+    let
+      # Hosts with a darwin-configuration.nix run nix-darwin, the rest NixOS
+      hosts = nixpkgs.lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./hosts);
+      isDarwin = hostname: builtins.pathExists ./hosts/${hostname}/darwin-configuration.nix;
+    in
     trevpkgs.libs.mkFlake (
       system: pkgs: {
 
@@ -231,7 +243,21 @@
               ./hosts/${hostname}/configuration.nix
             ];
           }
-        ) (nixpkgs.lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./hosts));
+        ) (nixpkgs.lib.filterAttrs (hostname: _: !isDarwin hostname) hosts);
+
+        darwinConfigurations = nixpkgs.lib.mapAttrs (
+          hostname: _:
+          nix-darwin.lib.darwinSystem {
+            specialArgs = {
+              inherit inputs self hostname;
+            };
+            modules = [
+              determinate.darwinModules.default
+              agenix.darwinModules.default
+              ./hosts/${hostname}/darwin-configuration.nix
+            ];
+          }
+        ) (nixpkgs.lib.filterAttrs (hostname: _: isDarwin hostname) hosts);
 
         devShells = {
           default = pkgs.mkShell {

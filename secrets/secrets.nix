@@ -7,6 +7,7 @@ in
   "forgejo-runner.age".publicKeys = keys.local ++ [
     keys.build
     keys.bench
+    keys.mini
   ];
   "github-runner.age".publicKeys = keys.local ++ [ keys.build ];
   "quanta-runner.age".publicKeys = keys.local ++ [ keys.build ];

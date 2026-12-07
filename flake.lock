@@ -763,6 +763,26 @@
         "url": "https://flakehub.com/f/DeterminateSystems/nix-src/%2A"
       }
     },
+    "nix-darwin": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796591634,
+        "narHash": "sha256-IZQXVfDEH3uBVS77qbAltNd0Fjx832dkcCbbWFV4M3w=",
+        "owner": "nix-darwin",
+        "repo": "nix-darwin",
+        "rev": "47d60cdb05938286ffaa99a5a8bdb88fff23b983",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-darwin",
+        "repo": "nix-darwin",
+        "type": "github"
+      }
+    },
     "nix-progress": {
       "inputs": {
         "nixpkgs": [
@@ -1021,6 +1041,7 @@
         "determinate": "determinate",
         "home-manager": "home-manager_2",
         "niks3": "niks3",
+        "nix-darwin": "nix-darwin",
         "nix-progress": "nix-progress",
         "nix4vscode": "nix4vscode",
         "nixpkgs": "nixpkgs_2",
@@ -1337,11 +1358,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796581482,
-        "narHash": "sha256-mrurXZA457v6Lr7FGi4h6n5oJ6JDD8UmsuYX4MzSNkQ=",
+        "lastModified": 1796683051,
+        "narHash": "sha256-FlHQpfG2XOkSgrEgs2PiNB+riltl3ue0OYYFhd+fw/M=",
         "owner": "spotdemo4",
         "repo": "trevpkgs",
-        "rev": "24279445dcabcdf94b38c3e12fef4f864bca428f",
+        "rev": "724c206e4e330afa7cd045af2e944ebe3466d0dc",
         "type": "github"
       },
       "original": {

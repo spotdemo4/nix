@@ -10,6 +10,7 @@ rec {
     "nixos-latest:docker://nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470"
   ];
 
-  # Forgejo's arm jobs run on Blacksmith through ci-bridge on the files host
+  # Forgejo's arm jobs run in the mini host's Linux VM
   forgejo = lib.filter (label: !lib.hasInfix "-arm:" label) gitea;
+  arm = lib.filter (label: lib.hasInfix "-arm:" label) gitea;
 }
