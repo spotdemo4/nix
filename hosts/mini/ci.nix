@@ -2,7 +2,8 @@
 #
 # - macOS jobs run directly on the host (forgejo-runner's `host` backend) as a hidden
 #   `forgejo-runner` user. They aren't isolated from each other or from the host, like the
-#   privileged job containers on the Linux runners.
+#   privileged job containers on the Linux runners. The user is a trusted Nix user, so jobs
+#   are root-equivalent, as they are in those containers.
 # - arm64 Linux jobs run in podman containers inside a NixOS VM on Apple's
 #   Virtualization.framework (./linux-vm.nix), which registers as its own runner.
 # - Both register instance-wide with the same token as the build host.
@@ -134,6 +135,10 @@ in
       description = "Forgejo runner";
     };
   };
+
+  # Lets jobs pass the flake's substituters and keys to the daemon, and niks3 push with a
+  # post-build hook
+  determinateNix.customSettings.trusted-users = [ user ];
 
   age.secrets = {
     forgejo-runner = {
