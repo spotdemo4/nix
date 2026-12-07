@@ -165,6 +165,9 @@
 
     trev-proxy = {
       enable = true;
+      # Dual-stack: IPv4 clients arrive as IPv4-mapped addresses, which
+      # trev-proxy canonicalizes back to IPv4.
+      listenAddress = "[::]";
       acmeEmail = "me@trev.xyz";
       certificates = {
         # TrevStack terminates TLS itself, so a certificate covering other names
