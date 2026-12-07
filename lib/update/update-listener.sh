@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 
+# Starts an update on each revision announced on the ntfy topic.
+# Shared by the NixOS and nix-darwin update modules.
+
 NTFY_URL=@ntfyUrl@
+# command that starts an update to the revision it's given
+TRIGGER=(@trigger@)
 
 if [[ "${1:-}" == "--trigger" ]]; then
     revision="${NTFY_MESSAGE:-}"
@@ -11,7 +16,7 @@ if [[ "${1:-}" == "--trigger" ]]; then
     fi
 
     echo "received update notification for revision: $revision"
-    exec systemctl start --no-block "update@$revision.service"
+    exec "${TRIGGER[@]}" "$revision"
 fi
 
 exec ntfy subscribe "$NTFY_URL" "$0 --trigger"

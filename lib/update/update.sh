@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # Usage: update [--now] [REVISION]
 #
-# Updates /etc/nixos to origin/main and switches to it. Automatic updates also collect
-# garbage when it's due (trev.update.gc), after waiting until the host has been idle
-# (trev.update.idle). --now updates right away, and leaves garbage collection to them.
+# Updates the configuration checkout (/etc/nixos, or /etc/nix-darwin) to origin/main and
+# switches to it. Automatic updates also collect garbage when it's due (trev.update.gc), after
+# waiting until the host has been idle (trev.update.idle). --now updates right away, and
+# leaves garbage collection to them.
+# Shared by the NixOS and nix-darwin update modules.
 
+DIRECTORY=@directory@
 STATE_DIRECTORY=@stateDirectory@
 RETRY_FILE=@retryFile@
 WAIT_FOR_IDLE=@waitForIdle@
 IDLE_MINUTES=@idleMinutes@
 IDLE_CHECK=(@idleCheck@)
 WRAPPER=(@wrapper@)
+# keeps the host awake while it switches
+INHIBIT=(@inhibit@)
 SWITCH=@switch@
 GC_ENABLE=@gcEnable@
 GC_INTERVAL_DAYS=@gcIntervalDays@
@@ -96,7 +101,7 @@ function wait_for_idle() {
 exec 9>"$STATE_DIRECTORY/lock"
 flock 9
 
-cd /etc/nixos || { echo "could not change directory to /etc/nixos"; exit 1; }
+cd "$DIRECTORY" || { echo "could not change directory to $DIRECTORY"; exit 1; }
 plan
 
 if $WAIT_FOR_IDLE; then
@@ -118,8 +123,7 @@ if $UPDATE; then
     echo "updating to $TARGET_REVISION"
     git reset --hard "$TARGET_REVISION"
 
-    if ! systemd-inhibit --what=sleep:shutdown --who=update --why="Updating NixOS" \
-        "${WRAPPER[@]}" "$SWITCH"; then
+    if ! "${INHIBIT[@]}" "${WRAPPER[@]}" "$SWITCH"; then
         # keep older generations to roll back to while the switch fails
         if $GC_DUE; then
             rm -f "$GC_STAMP"

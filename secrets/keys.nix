@@ -23,6 +23,7 @@ rec {
   gateway = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGQeBo8YspGiTDH3xhIg0vTWzwIOJtk3VeE6PQ97lyu4 root@gateway";
   mail = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDmShUk0TcJB2JYDTYCDDFWOoSNfvPd2Ulxq083iFNqy root@mail";
   media = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIInThVD92YRSlKIxCdhqLwsGkmvRUvRQFHwOuCQEOQlh root@media";
+  mini = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICxtNQ9PO+h7z5MyDOfRjeF4ZDUXxpusxECSbDeqF7Z8 root@mini";
   monitor = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBF162KlIQ0KM4MPHmSi9UEsDrVsdgiTyAdWSAOE87WE root@monitor";
   remote = [
     bench
@@ -33,6 +34,7 @@ rec {
     gateway
     mail
     media
+    mini
     monitor
   ];
 

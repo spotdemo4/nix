@@ -204,30 +204,39 @@ in
         text =
           lib.replaceStrings
             [
+              "@directory@"
               "@stateDirectory@"
               "@retryFile@"
               "@waitForIdle@"
               "@idleMinutes@"
               "@idleCheck@"
               "@wrapper@"
+              "@inhibit@"
               "@switch@"
               "@gcEnable@"
               "@gcIntervalDays@"
               "@gc@"
             ]
             [
+              "/etc/nixos"
               (lib.escapeShellArg stateDirectory)
               (lib.escapeShellArg retryFile)
               (lib.boolToString cfg.idle.enable)
               (toString cfg.idle.minutes)
               (lib.escapeShellArgs cfg.idle.check)
               (lib.escapeShellArgs cfg.wrapper)
+              (lib.escapeShellArgs [
+                "systemd-inhibit"
+                "--what=sleep:shutdown"
+                "--who=update"
+                "--why=Updating NixOS"
+              ])
               (lib.getExe switch)
               (lib.boolToString cfg.gc.enable)
               (toString cfg.gc.intervalDays)
               (lib.getExe gc)
             ]
-            (builtins.readFile ./update.sh);
+            (builtins.readFile ../../../lib/update/update.sh);
       };
 
       updateListener = pkgs.writeShellApplication {
@@ -238,9 +247,18 @@ in
           pkgs.systemd
         ];
 
-        text = lib.replaceStrings [ "@ntfyUrl@" ] [ (lib.escapeShellArg cfg.ntfyUrl) ] (
-          builtins.readFile ./update-listener.sh
-        );
+        text =
+          lib.replaceStrings
+            [ "@ntfyUrl@" "@trigger@" ]
+            [
+              (lib.escapeShellArg cfg.ntfyUrl)
+              (lib.getExe (
+                pkgs.writeShellScriptBin "update-trigger" ''
+                  exec systemctl start --no-block "update@$1.service"
+                ''
+              ))
+            ]
+            (builtins.readFile ../../../lib/update/update-listener.sh);
       };
 
       updateNow = pkgs.writeShellApplication {

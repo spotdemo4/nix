@@ -110,10 +110,9 @@
       repo = "trev-zip/bridge";
       private = false;
     };
+    # macos-27 and arm64 Linux jobs run on the mini host instead
     labels = [
       "macos-26=blacksmith-6vcpu-macos-26"
-      "macos-27=blacksmith-6vcpu-macos-27"
-      "ubuntu-26.04-arm=blacksmith-4vcpu-ubuntu-2604-arm"
     ];
     # Sets CI_BRIDGE_FORGEJO_TOKEN and CI_BRIDGE_GITHUB_TOKEN
     environmentFile = config.age.secrets."ci-bridge".path;
