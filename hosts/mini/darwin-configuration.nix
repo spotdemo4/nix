@@ -69,9 +69,12 @@ in
   services = {
     openssh = {
       enable = true;
+      # macOS's /bin/zsh doesn't see a TERMINFO_DIRS exported once it's running, as
+      # nix-darwin's set-environment does, so sshd sets it for kitty's terminfo
       extraConfig = ''
         PasswordAuthentication no
         KbdInteractiveAuthentication no
+        SetEnv TERMINFO_DIRS=/run/current-system/sw/share/terminfo:/usr/share/terminfo
       '';
     };
     tailscale.enable = true;
