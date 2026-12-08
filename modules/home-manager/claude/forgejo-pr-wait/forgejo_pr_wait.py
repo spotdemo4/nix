@@ -13,7 +13,8 @@ Exit codes:
       doesn't hold this back.
   3   closed without merging
   4   stale auto-merge: scheduled only after the checks settled, so it will
-      never fire. Never returned with --checks-only.
+      never fire. Reported as soon as the checks and reviews settle, without
+      waiting out the grace period. Never returned with --checks-only.
   5   changes requested: a reviewer's latest verdict on the head commit requests
       changes
   6   Forgejo API error: it stayed unreachable for 10 minutes, rejected a
@@ -48,7 +49,8 @@ FORGEJO_URL = "@forgejoUrl@"
 TOKEN_FILE = "@tokenFile@"
 
 # After the checks and reviews settle, give auto-merge (or a late CI run) this
-# long to act.
+# long to act. A stale auto-merge doesn't wait for it, since nothing is left to
+# trigger the merge.
 GRACE = 120
 # Forgejo briefly reports a PR as unmergeable while it checks a new head commit
 # for conflicts, so only trust an unmergeable PR after this long.
@@ -209,6 +211,21 @@ def timestamp(value):
     return datetime.fromisoformat(value).timestamp()
 
 
+def is_stale(scheduled_at, checks):
+    """Whether an auto-merge scheduled at this time will never fire.
+
+    Forgejo only tries a scheduled merge when a check status changes, so a
+    schedule recorded at or after the last status has nothing left to trigger
+    it. Timestamps have one-second resolution, so a tie is ambiguous: if
+    Forgejo merges after all, the direct merge fails and the next wait sees the
+    PR merged.
+    """
+    if scheduled_at is None:
+        return False
+    checked_at = max((timestamp(c["updated_at"]) for c in checks), default=0)
+    return timestamp(scheduled_at) >= checked_at
+
+
 class Waiter:
     def __init__(
         self,
@@ -314,8 +331,24 @@ class Waiter:
         now = self.clock()
         if self.settled_since is None:
             self.settled_since = now
-        if now - self.settled_since >= GRACE:
-            self.report_not_merging(pr, sha, checks, reviews)
+        waited = now - self.settled_since >= GRACE
+        # Nothing is meant to merge the PR with --checks-only, so skip the
+        # schedule lookup. Before the grace period ends, only a stale schedule
+        # can end the wait, and that needs at least one status: right after a
+        # push, CI may not have registered any yet.
+        scheduled_at = None
+        if not self.checks_only and (waited or checks):
+            scheduled_at = self.scheduled_at()
+        stale = is_stale(scheduled_at, checks)
+        if waited or (stale and checks):
+            self.report_not_merging(pr, sha, checks, reviews, scheduled_at, stale)
+
+    def scheduled_at(self):
+        """When auto-merge was scheduled, or None if it isn't scheduled."""
+        schedule = last_schedule(self.api, self.pr)
+        if schedule is None or schedule["type"] != "pull_scheduled_merge":
+            return None
+        return schedule["created_at"]
 
     def check_mergeable(self, pr, sha):
         """Raises Done once Forgejo has called the head commit unmergeable for long enough."""
@@ -340,22 +373,9 @@ class Waiter:
             )
         raise Done(Exit.NOT_MERGEABLE)
 
-    def report_not_merging(self, pr, sha, checks, reviews):
-        # Nothing is meant to merge the PR with --checks-only, so skip the
-        # schedule lookup.
-        schedule = None if self.checks_only else last_schedule(self.api, self.pr)
-        scheduled_at = None
-        if schedule is not None and schedule["type"] == "pull_scheduled_merge":
-            scheduled_at = schedule["created_at"]
-        code = Exit.NOT_MERGING
-        if scheduled_at is not None:
-            # Forgejo only tries a scheduled merge when a check status changes, so a
-            # schedule recorded after the last status has nothing left to trigger it.
-            checked_at = max((timestamp(c["updated_at"]) for c in checks), default=0)
-            if timestamp(scheduled_at) >= checked_at:
-                code = Exit.STALE_AUTO_MERGE
-
-        if code == Exit.STALE_AUTO_MERGE:
+    def report_not_merging(self, pr, sha, checks, reviews, scheduled_at, stale):
+        code = Exit.STALE_AUTO_MERGE if stale else Exit.NOT_MERGING
+        if stale:
             print(
                 f"stale auto-merge: scheduled after the checks settled on {sha}, "
                 "so it will never fire"

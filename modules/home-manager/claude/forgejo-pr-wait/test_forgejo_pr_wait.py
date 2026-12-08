@@ -172,11 +172,62 @@ class ForgejoPrWaitTest(unittest.TestCase):
         )
 
     def test_stale_schedule(self):
-        # Scheduled after the last check status, so nothing is left to trigger the merge.
+        # Scheduled after the last check status, so nothing is left to trigger the
+        # merge, and the first settled poll reports it without waiting out GRACE.
+        self.timeline(
+            [{"type": "pull_scheduled_merge", "created_at": "2026-11-21T10:05:00Z"}]
+        )
+        output = self.expect(fpw.Exit.STALE_AUTO_MERGE, "stale auto-merge")
+        self.assertIn("auto-merge: scheduled at 2026-11-21T10:05:00Z", output)
+        self.assertEqual(self.clock.now, 0)
+
+    def test_stale_schedule_same_second(self):
+        # A schedule in the same second as the last status counts as stale.
+        self.timeline(
+            [{"type": "pull_scheduled_merge", "created_at": STATUS["updated_at"]}]
+        )
+        self.expect(fpw.Exit.STALE_AUTO_MERGE, "stale auto-merge")
+        self.assertEqual(self.clock.now, 0)
+
+    def test_schedule_before_checks(self):
+        # Forgejo may still be merging a schedule made before the last status, so
+        # it gets the full GRACE.
+        self.timeline(
+            [{"type": "pull_scheduled_merge", "created_at": "2026-11-21T09:55:00Z"}]
+        )
+        self.expect(
+            fpw.Exit.NOT_MERGING, "auto-merge: scheduled at 2026-11-21T09:55:00Z"
+        )
+        self.assertGreaterEqual(self.clock.now, fpw.GRACE)
+
+    def test_stale_schedule_without_checks(self):
+        # Right after a push, CI may not have registered a status yet, so a PR
+        # without any isn't settled enough to skip GRACE.
+        self.fixture(
+            "commits/abc/status?limit=50&page=1", {"total_count": 0, "statuses": []}
+        )
         self.timeline(
             [{"type": "pull_scheduled_merge", "created_at": "2026-11-21T10:05:00Z"}]
         )
         self.expect(fpw.Exit.STALE_AUTO_MERGE, "stale auto-merge")
+        self.assertGreaterEqual(self.clock.now, fpw.GRACE)
+
+    def test_stale_schedule_waits_for_pending_check(self):
+        def statuses(clock):
+            status = STATUS if clock.now >= 100 else {**STATUS, "status": "pending"}
+            return {"total_count": 1, "statuses": [status]}
+
+        self.fixture("commits/abc/status?limit=50&page=1", statuses)
+        self.timeline(
+            [{"type": "pull_scheduled_merge", "created_at": "2026-11-21T10:05:00Z"}]
+        )
+        self.expect(fpw.Exit.STALE_AUTO_MERGE, "stale auto-merge")
+        self.assertGreaterEqual(self.clock.now, 100)
+        self.assertLess(self.clock.now, 100 + fpw.GRACE)
+        # The timeline is only read once the PR is settled.
+        self.assertEqual(
+            self.forgejo.requests.count("issues/1/timeline?limit=50&page=1"), 1
+        )
 
     def test_cancelled_schedule(self):
         self.timeline(
