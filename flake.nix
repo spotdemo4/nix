@@ -170,7 +170,7 @@
 
     # certv6
     certv6 = {
-      url = "git+https://trev.zip/llc/certv6?ref=refs/tags/v0.3.0&shallow=1";
+      url = "git+https://trev.zip/llc/certv6?ref=refs/tags/v0.3.1&shallow=1";
       inputs = {
         systems.follows = "systems";
         nixpkgs.follows = "nixpkgs";
