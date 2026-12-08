@@ -164,16 +164,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1795209507,
-        "narHash": "sha256-Jm6gLQqxfkeD0jqodnMX2ZTOobjkSOhq1WJlq8YIfB4=",
-        "ref": "refs/tags/v0.3.0",
-        "rev": "8a0da6a674a3bd3c9b0d87f23daa6b96e1b91eb8",
+        "lastModified": 1796681080,
+        "narHash": "sha256-ahXbCf7Wm4f2PpgTpmbh2l1SLeG0dogkbCGKrp+DvIY=",
+        "ref": "refs/tags/v0.3.1",
+        "rev": "651e9d15bf5406600f260ff3f7c6a4ae2e7a3274",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/ci-bridge"
       },
       "original": {
-        "ref": "refs/tags/v0.3.0",
+        "ref": "refs/tags/v0.3.1",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/ci-bridge"
