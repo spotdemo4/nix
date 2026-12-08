@@ -95,7 +95,13 @@
     };
   };
 
-  age.identityPaths = [ "/home/trev/.ssh/id_ed25519" ];
+  # trev's identity, which home-manager generates (modules/home-manager/agenix), so this
+  # machine can also edit secrets
+  trev.agenix = {
+    identity = "/home/trev/.config/age/identity.txt";
+    generateIdentity = false;
+    sshIdentities = [ "/home/trev/.ssh/id_ed25519" ];
+  };
   nix.settings = {
     experimental-features = [
       "nix-command"

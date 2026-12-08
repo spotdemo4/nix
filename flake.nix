@@ -235,6 +235,7 @@
               niks3.nixosModules.niks3-auto-upload
               nur.modules.nixos.default
               trevpkgs.nixosModules.overlay
+              ./modules/nixos/agenix
               ./modules/nixos/journald-upload
               ./modules/nixos/nix
               ./modules/nixos/nscd
@@ -254,6 +255,7 @@
             modules = [
               determinate.darwinModules.default
               agenix.darwinModules.default
+              ./modules/darwin/agenix
               ./hosts/${hostname}/darwin-configuration.nix
             ];
           }
@@ -266,10 +268,11 @@
               podlet
               (pkgs.writeShellApplication {
                 name = "secret";
-                runtimeInputs = [ agenix ];
-                text = ''
-                  EDITOR="nano -L" agenix -e "$@"
-                '';
+                runtimeInputs = [
+                  agenix.packages.${system}.default
+                  pkgs.jq
+                ];
+                text = builtins.readFile ./lib/agenix/secret.sh;
               })
 
               # lint
@@ -347,6 +350,28 @@
           };
 
           forgejo-pr-wait = ./modules/home-manager/claude/forgejo-pr-wait;
+
+          secrets = {
+            root = ./secrets;
+            packages = [
+              (pkgs.writeShellApplication {
+                name = "check-recipients";
+                runtimeInputs = with pkgs; [
+                  coreutils
+                  gnused
+                  jq
+                ];
+                text = builtins.readFile ./lib/agenix/check-recipients.sh;
+              })
+            ];
+            script = ''
+              check-recipients ${
+                pkgs.writeText "secrets.json" (
+                  builtins.toJSON (builtins.mapAttrs (_: secret: secret.publicKeys) (import ./secrets/secrets.nix))
+                )
+              }
+            '';
+          };
 
           workflows = {
             root = ./.forgejo/workflows;

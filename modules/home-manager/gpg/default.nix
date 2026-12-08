@@ -9,7 +9,6 @@
 
   config = lib.mkIf config.trev.programs.gpg.enable {
     age = {
-      identityPaths = [ "${config.home.homeDirectory}/.ssh/id_ed25519" ];
       secrets."gpg" = {
         file = self + /secrets/gpg.age;
         path =

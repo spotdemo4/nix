@@ -11,7 +11,6 @@
   # a PKCS#12 keystore holding one key, with the alias release, and the password of both
   config = lib.mkIf config.trev.programs.android-signing.enable {
     age = {
-      identityPaths = [ "${config.home.homeDirectory}/.ssh/id_ed25519" ];
       secrets = {
         android-keystore = {
           file = self + /secrets/android-keystore.age;

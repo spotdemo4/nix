@@ -59,7 +59,6 @@ in
 
   config = lib.mkIf cfg.enable {
     age = {
-      identityPaths = [ "${config.home.homeDirectory}/.ssh/id_ed25519" ];
       secrets.device-certificate-key = {
         file = cfg.key;
         path = "${config.xdg.configHome}/trev-proxy/device.key";

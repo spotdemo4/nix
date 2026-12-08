@@ -1,7 +1,25 @@
 let
   keys = import ./keys.nix;
+
+  # SSH key -> its post-quantum recipient
+  postQuantum = builtins.listToAttrs (
+    map (name: {
+      name = keys.${name};
+      value = keys.postQuantum.${name};
+    }) (builtins.attrNames keys.postQuantum)
+  );
+
+  # age can't encrypt to post-quantum and classic recipients together, so a secret moves to
+  # the post-quantum recipients of its keys once every one of them has one. Until then it
+  # stays encrypted to the SSH keys, which a quantum computer could break.
+  recipients =
+    sshKeys:
+    let
+      pq = map (key: postQuantum.${key} or null) sshKeys;
+    in
+    if builtins.elem null pq then sshKeys else pq;
 in
-{
+builtins.mapAttrs (_: secret: secret // { publicKeys = recipients secret.publicKeys; }) {
   # build server
   "builder-key.age".publicKeys = keys.local ++ [ keys.build ];
   "forgejo-runner.age".publicKeys = keys.local ++ [

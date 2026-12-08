@@ -41,4 +41,12 @@ rec {
   development = local ++ [ dev ];
 
   all = sshClients ++ remote;
+
+  # Post-quantum age recipients (ML-KEM-768 + X25519), by the name of the SSH key above whose
+  # machine or user holds the identity. Hosts generate theirs at /etc/age/identity.txt on
+  # activation (modules/nixos/agenix, modules/darwin/agenix), and home-manager generates
+  # trev's at ~/.config/age/identity.txt (modules/home-manager/agenix). `age-keygen -y` on
+  # an identity prints its recipient. A secret switches to these once all of its keys have
+  # one (see secrets.nix), so rekey with `secret -r` after adding them.
+  postQuantum = { };
 }
