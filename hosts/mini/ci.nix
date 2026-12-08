@@ -33,7 +33,8 @@ let
   # every user's session would load
   runnerAgent = "${home}/Library/LaunchAgents/${runnerLabel}.plist";
 
-  # Bump with each macOS major upgrade; the files host's ci-bridge runs macos-26 on Blacksmith
+  # Bump with each macOS major upgrade, and install its Xcode in /Applications (see
+  # postActivation); the files host's ci-bridge runs macos-26 on Blacksmith
   labels = [
     "macos-27:host"
     "macos-latest:host"
@@ -284,6 +285,46 @@ in
     # decides it, even for root, and points to MDM or SIP instead.
     if ! /usr/bin/csrutil status | /usr/bin/grep -q disabled; then
       printf >&2 '\e[1;33mwarning: SIP is enabled, so the Safari interop lanes cannot trust their CA; run `csrutil disable` in recoveryOS\e[0m\n'
+    fi
+
+    # The iOS simulator needs the full Xcode, which can't come from Nix without a manual
+    # download of Apple's xip, so it's installed by hand in /Applications (`xcodes install`
+    # does it from the command line). Its licence and first-launch packages need root, which
+    # runner doesn't have, so they're done here, also after each Xcode update.
+    #
+    # The newest Xcode is also the active developer directory, as on GitHub's macOS runners:
+    # once an Xcode is installed, the Command Line Tools' `swift test` no longer finds the
+    # Testing macros plugin, though both ship the same Swift.
+    xcode=$(/usr/bin/find /Applications -maxdepth 1 -name 'Xcode*.app' | ${lib.getExe' pkgs.coreutils "sort"} -V | /usr/bin/tail -n 1)
+    if [[ -z $xcode ]]; then
+      printf >&2 '\e[1;33mwarning: no Xcode is installed in /Applications, so iOS simulator jobs cannot run; install the release for macOS %s\e[0m\n' "$(/usr/bin/sw_vers -productVersion | /usr/bin/cut -d. -f1)"
+      if [[ $(/usr/bin/xcode-select --print-path) != /Library/Developer/CommandLineTools ]] &&
+        [[ -d /Library/Developer/CommandLineTools ]]; then
+        echo "selecting the Command Line Tools..." >&2
+        /usr/bin/xcode-select --switch /Library/Developer/CommandLineTools
+      fi
+    else
+      (
+        export DEVELOPER_DIR=$xcode/Contents/Developer
+        if [[ $(/usr/bin/xcode-select --print-path) != "$DEVELOPER_DIR" ]]; then
+          echo "selecting $xcode..." >&2
+          /usr/bin/xcode-select --switch "$xcode"
+        fi
+        if ! /usr/bin/xcodebuild -license check &>/dev/null; then
+          echo "accepting the licence of $xcode..." >&2
+          /usr/bin/xcodebuild -license accept
+        fi
+        if ! /usr/bin/xcodebuild -checkFirstLaunchStatus &>/dev/null; then
+          echo "installing the first-launch packages of $xcode..." >&2
+          /usr/bin/xcodebuild -runFirstLaunch
+        fi
+        # Downloading one takes several GB, so it's left to a person; runtimes are installed for
+        # every user, and simulator devices are created per user the first time one uses simctl
+        if ! /usr/bin/xcrun simctl list runtimes available --json |
+          ${lib.getExe pkgs.jq} -e 'any(.runtimes[]; .platform == "iOS")' >/dev/null; then
+          printf >&2 '\e[1;33mwarning: no iOS simulator runtime is installed for %s; run `sudo xcodebuild -downloadPlatform iOS`\e[0m\n' "$xcode"
+        fi
+      ) || echo "warning: could not set up $xcode" >&2
     fi
 
     # Skips the Setup Assistant screens of a first login, which would wait for someone to click
