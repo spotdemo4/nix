@@ -1,0 +1,34 @@
+name: update
+
+on:
+  schedule:
+    - cron: "0 * * * *" # every hour
+  workflow_dispatch:
+    inputs:
+      debug:
+        description: Enable Renovate debug logging
+        required: false
+        type: boolean
+        default: false
+
+enable-openid-connect: true
+
+jobs:
+  renovate:
+    # zizmor: ignore[excessive-permissions]
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Initialize
+        uses: spotdemo4/nix-init@09a624b635f8ee545144558337949ada5dee8bc4 # v1.84.0
+        with:
+          github_token: ${{ secrets.GH_TOKEN }}
+          niks3_url: https://niks3.trev.zip
+          shell: update
+
+      - name: Renovate
+        run: renovate
+        env:
+          RENOVATE_CONFIG_FILE: .forgejo/renovate.jsonc
+          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+          RENOVATE_GITHUB_COM_TOKEN: ${{ secrets.GH_TOKEN }}
+          LOG_LEVEL: ${{ inputs.debug && 'debug' || 'info' }}

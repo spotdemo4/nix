@@ -4,8 +4,9 @@
   // self-hosted
   "onboarding": false,
   "requireConfig": "ignored",
-  "platform": "github",
-  "repositories": ["spotdemo4/nix"],
+  "platform": "forgejo",
+  "endpoint": "https://trev.zip/api/v1",
+  "repositories": ["trev/nix"],
 
   // repository
   "extends": ["config:recommended"],
@@ -14,10 +15,10 @@
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": true,
-    "schedule": ["* * * * 0"] // sunday
+    "schedule": ["* * * * 0"], // sunday
   },
   "nix": {
-    "enabled": true
+    "enabled": true,
   },
   "customManagers": [
     {
@@ -25,57 +26,57 @@
       "description": "docker images",
       "managerFilePatterns": ["/.*.nix$/"],
       "matchStrings": [
-        "image = mkImageOption \"(?<depName>[^\\s:@\"]+)(?::(?<currentValue>[-a-zA-Z0-9.]+))?(?:@(?<currentDigest>sha256:[a-zA-Z0-9]+))?\""
+        "image = mkImageOption \"(?<depName>[^\\s:@\"]+)(?::(?<currentValue>[-a-zA-Z0-9.]+))?(?:@(?<currentDigest>sha256:[a-zA-Z0-9]+))?\"",
       ],
       "autoReplaceStringTemplate": "image = mkImageOption \"{{{depName}}}{{#if newValue}}:{{{newValue}}}{{else}}{{#if currentValue}}:{{{currentValue}}}{{/if}}{{/if}}{{#if newDigest}}@{{{newDigest}}}{{/if}}\"",
       "depTypeTemplate": "image",
-      "datasourceTemplate": "docker"
+      "datasourceTemplate": "docker",
     },
     {
       "customType": "regex",
       "description": "Forgejo runner label docker images",
       "managerFilePatterns": ["/.*.nix$/"],
       "matchStrings": [
-        "\"(?<depName>[^\"\\s:]+):docker://(?<packageName>[^\\s:@\"]+):(?<currentValue>[^@\\s\"]+)(?:@(?<currentDigest>sha256:[a-fA-F0-9]+))?\""
+        "\"(?<depName>[^\"\\s:]+):docker://(?<packageName>[^\\s:@\"]+):(?<currentValue>[^@\\s\"]+)(?:@(?<currentDigest>sha256:[a-fA-F0-9]+))?\"",
       ],
       "autoReplaceStringTemplate": "\"{{{depName}}}:docker://{{{packageName}}}:{{#if newValue}}{{{newValue}}}{{else}}{{{currentValue}}}{{/if}}{{#if newDigest}}@{{{newDigest}}}{{/if}}\"",
       "depTypeTemplate": "image",
-      "datasourceTemplate": "docker"
-    }
+      "datasourceTemplate": "docker",
+    },
   ],
   "packageRules": [
     {
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
-      "automerge": true
+      "automerge": true,
     },
     {
       "matchManagers": ["nix"],
-      "addLabels": ["nix"]
+      "addLabels": ["nix"],
     },
     {
       "matchManagers": ["nix"],
       "matchDepNames": ["nur", "nix4vscode"],
       "schedule": ["* 0-3 * * *"],
-      "updateNotScheduled": false
+      "updateNotScheduled": false,
     },
     {
       "description": "trevdesk also tags web/v* releases",
       "matchManagers": ["nix"],
       "matchDepNames": ["trevdesk"],
-      "allowedVersions": "/^v/"
+      "allowedVersions": "/^v/",
     },
     {
       "matchManagers": ["custom.regex"],
       "matchDepTypes": ["image"],
       "addLabels": ["docker"],
-      "pinDigests": true
+      "pinDigests": true,
     },
     {
       "description": "group non-major docker image updates, majors get individual PRs",
       "matchManagers": ["custom.regex"],
       "matchDepTypes": ["image"],
       "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
-      "groupName": "docker images"
+      "groupName": "docker images",
     },
     {
       "description": "minecraft server image digest changes frequently",
@@ -83,28 +84,28 @@
       "matchDepNames": ["docker.io/itzg/minecraft-server"],
       "groupName": "minecraft server",
       "schedule": ["* * * * 0"], // sunday
-      "updateNotScheduled": false
+      "updateNotScheduled": false,
     },
     {
       "description": "shields only publishes date-tagged server snapshots",
       "matchManagers": ["custom.regex"],
       "matchDepNames": ["docker.io/shieldsio/shields"],
-      "versioning": "regex:^server-(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})$"
+      "versioning": "regex:^server-(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})$",
     },
     {
       "matchManagers": ["github-actions"],
-      "groupName": "github actions",
-      "addLabels": ["actions"]
+      "groupName": "forgejo actions",
+      "addLabels": ["actions"],
     },
     {
       "matchManagers": ["npm"],
-      "addLabels": ["node"]
+      "addLabels": ["node"],
     },
     {
       "description": "disable single-arch pin - must be updated via skopeo to per-arch manifest, not index",
       "matchManagers": ["custom.regex"],
       "matchDepNames": ["ubuntu-24.04-arm"],
-      "enabled": false
-    }
-  ]
+      "enabled": false,
+    },
+  ],
 }

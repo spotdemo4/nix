@@ -1,7 +1,7 @@
 # trev's nix infra
 
-[![check](https://img.shields.io/github/actions/workflow/status/spotdemo4/nix/check.yaml?branch=main&logo=github&logoColor=%23bac2de&label=check&labelColor=%23313244)](https://github.com/spotdemo4/nix/actions/workflows/check.yaml/)
-[![vulnerable](https://img.shields.io/github/actions/workflow/status/spotdemo4/nix/vulnerable.yaml?branch=main&logo=github&logoColor=%23bac2de&label=vulnerable&labelColor=%23313244)](https://github.com/spotdemo4/nix/actions/workflows/vulnerable.yaml)
+[![check](https://trev.zip/trev/nix/actions/workflows/check.yaml/badge.svg?branch=main&logo=forgejo&logoColor=%23bac2de&label=check&labelColor=%23313244)](https://trev.zip/trev/nix/actions?workflow=check.yaml)
+[![vulnerable](https://trev.zip/trev/nix/actions/workflows/vulnerable.yaml/badge.svg?branch=main&logo=forgejo&logoColor=%23bac2de&label=vulnerable&labelColor=%23313244)](https://trev.zip/trev/nix/actions?workflow=vulnerable.yaml)
 
 [![nixpkgs](https://nix-shield.trev.zip/?url=https://raw.githubusercontent.com/spotdemo4/nix/refs/heads/main/flake.lock&input=nixpkgs&logoColor=%23bac2de&labelColor=%23313244&color=%235277C3)](https://github.com/nixos/nixpkgs)
 [![quadlet-nix](https://nix-shield.trev.zip/?url=https://raw.githubusercontent.com/spotdemo4/nix/refs/heads/main/flake.lock&input=quadlet-nix&logoColor=%23bac2de&labelColor=%23313244&color=%235277C3)](https://github.com/SEIAROTg/quadlet-nix)

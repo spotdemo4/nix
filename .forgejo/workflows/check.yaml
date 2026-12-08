@@ -10,17 +10,18 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref }}
 
-permissions:
-  contents: read
+enable-openid-connect: true
 
 jobs:
   check:
+    # zizmor: ignore[excessive-permissions]
     runs-on: ubuntu-26.04
-    permissions:
-      id-token: write
     steps:
       - name: Initialize
         uses: spotdemo4/nix-init@09a624b635f8ee545144558337949ada5dee8bc4 # v1.84.0
+        with:
+          github_token: ${{ secrets.GH_TOKEN }}
+          niks3_url: https://niks3.trev.zip
 
       - name: Run checks
         run: nix flake check
@@ -28,6 +29,7 @@ jobs:
   notify:
     if: ${{ github.event_name == 'push' }}
     needs: check
+    # zizmor: ignore[excessive-permissions]
     runs-on: ubuntu-26.04
     steps:
       - name: Publish update
@@ -37,12 +39,14 @@ jobs:
 
   build:
     if: ${{ github.event_name != 'push' }}
+    # zizmor: ignore[excessive-permissions]
     runs-on: ubuntu-26.04
-    permissions:
-      id-token: write
     steps:
       - name: Initialize
         uses: spotdemo4/nix-init@09a624b635f8ee545144558337949ada5dee8bc4 # v1.84.0
+        with:
+          github_token: ${{ secrets.GH_TOKEN }}
+          niks3_url: https://niks3.trev.zip
 
       - name: Build packages
-        uses: $/.github/actions/build
+        uses: ./.forgejo/actions/build # zizmor: ignore[self-repository]

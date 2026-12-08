@@ -310,6 +310,7 @@
             filter =
               file:
               file.hasExt "json"
+              || file.hasExt "jsonc"
               || file.hasExt "yaml"
               || file.hasExt "toml"
               || file.hasExt "md"
@@ -336,7 +337,7 @@
           };
 
           javascript = {
-            root = ./.github/actions/build;
+            root = ./.forgejo/actions/build;
             packages = with pkgs; [
               nodejs_24
             ];
@@ -347,15 +348,28 @@
 
           forgejo-pr-wait = ./modules/home-manager/claude/forgejo-pr-wait;
 
-          actions = {
-            root = ./.github;
-            filter = file: file.hasExt "yaml" || file.hasExt "yml";
+          workflows = {
+            root = ./.forgejo/workflows;
+            filter = file: file.hasExt "yaml";
             packages = with pkgs; [
-              action-validator
+              forgejo-runner
               zizmor
             ];
             script = ''
-              action-validator "$file"
+              forgejo-runner validate --workflow --path "$file"
+              zizmor --offline "$file"
+            '';
+          };
+
+          actions = {
+            root = ./.forgejo/actions;
+            filter = file: file.name == "action.yaml";
+            packages = with pkgs; [
+              forgejo-runner
+              zizmor
+            ];
+            script = ''
+              forgejo-runner validate --action --path "$file"
               zizmor --offline "$file"
             '';
           };
@@ -408,13 +422,13 @@
             };
 
           renovate = {
-            root = ./.github;
-            fileset = ./.github/renovate.json;
+            root = ./.forgejo;
+            fileset = ./.forgejo/renovate.jsonc;
             packages = with pkgs; [
               renovate
             ];
             script = ''
-              renovate-config-validator renovate.json
+              renovate-config-validator renovate.jsonc
             '';
           };
         };
