@@ -18,6 +18,9 @@
 let
   workers = 3;
   coresPerJob = 2;
+  # A job's share of the host's 28 GB. Its containers are capped here so a job that runs out
+  # of memory is killed alone, instead of the kernel picking victims among all of them.
+  memoryPerJob = "9g";
   # seconds a worker waits after finding no job in any scope
   pollInterval = 10;
 
@@ -40,6 +43,9 @@ let
     runner = {
       capacity = 1;
       inherit labels;
+      # Python counts the host's CPUs, not the cores a container is pinned to, so
+      # nix-fast-build would start 16 evaluation workers per job
+      envs.PYTHON_CPU_COUNT = toString coresPerJob;
     };
     cache.enabled = true;
     container = {
@@ -82,6 +88,7 @@ let
     runtimeEnv = {
       STATE = stateDir;
       BASE_CONFIG = baseConfig;
+      MEMORY = memoryPerJob;
     };
     text = builtins.readFile ./ci-job.sh;
   };

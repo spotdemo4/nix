@@ -58,6 +58,9 @@ let
         file = "${stateDir}/${conn}/.runner";
         capacity = 1;
         inherit labels;
+        # Python counts every CPU of the desktop, not the 4 threads of the slot, so
+        # nix-fast-build would start 32 evaluation workers per job
+        envs.PYTHON_CPU_COUNT = "4";
       };
       # each worker gets its own cache, since the cache server keeps its database locked
       # while the job runs

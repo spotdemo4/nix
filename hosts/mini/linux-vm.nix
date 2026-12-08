@@ -18,13 +18,20 @@ let
   socket = "/run/podman/podman.sock";
   labels = (import (self + /lib/forgejo-runner/labels.nix) { inherit lib; }).arm;
   keys = import (self + /secrets/keys.nix);
+  # evaluation workers per job, at around 2 GB each, in the VM's 8 GB
+  evalWorkers = 2;
 
   runnerConfig = (pkgs.formats.json { }).generate "forgejo-runner.json" {
     log.level = "info";
     runner = {
       file = "${stateDir}/global/.runner";
-      capacity = 2;
+      # One at a time: a job's evaluation workers use around 2 GB each, so two jobs at once
+      # ran the VM out of memory and the kernel killed their workers
+      capacity = 1;
       inherit labels;
+      # nix-fast-build starts one evaluation worker per CPU Python sees, which is all of the
+      # VM's; this keeps the job's workers within the VM's memory
+      envs.PYTHON_CPU_COUNT = toString evalWorkers;
     };
     cache = {
       enabled = true;

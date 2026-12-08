@@ -9,6 +9,7 @@ let
     imap1
     listToAttrs
     nameValuePair
+    recursiveUpdate
     ;
   labels = import (self + /lib/forgejo-runner/labels.nix) { inherit lib; };
 
@@ -22,6 +23,10 @@ let
     "8-9,20-21"
     "10-11,22-23"
   ];
+  # Each Forgejo runner's share of the LXC's 48 GB, leaving the rest to nix-daemon and the
+  # shared runners. A job that goes over it is killed alone instead of the LXC running out
+  # of memory, and without swap, which would thrash under the IO caps in configuration.nix.
+  forgejoMemory = "8G";
 
   # job containers run in slice, which sets the CPUs they get
   runner = slice: {
@@ -53,13 +58,15 @@ in
         imap1 (
           n: _:
           nameValuePair "global-${toString n}" (
-            runner "system-runner-forgejo-${toString n}.slice"
-            // {
+            recursiveUpdate (runner "system-runner-forgejo-${toString n}.slice") {
               name = "builder-${toString n}";
               url = "https://trev.zip/";
               tokenFile = config.age.secrets."forgejo-runner".path;
               capacity = 1;
               labels = labels.forgejo;
+              # Python counts every CPU the LXC sees, not the 4 threads of the job's slice,
+              # so nix-fast-build would start 24 evaluation workers per job
+              settings.runner.envs.PYTHON_CPU_COUNT = "4";
             }
           )
         ) forgejoCPUs
@@ -80,7 +87,14 @@ in
   # The "system-" prefix nests the slices under system.slice, so its IO caps still apply
   systemd.slices = listToAttrs (
     imap1 (
-      n: cpus: nameValuePair "system-runner-forgejo-${toString n}" { sliceConfig.AllowedCPUs = cpus; }
+      n: cpus:
+      nameValuePair "system-runner-forgejo-${toString n}" {
+        sliceConfig = {
+          AllowedCPUs = cpus;
+          MemoryMax = forgejoMemory;
+          MemorySwapMax = 0;
+        };
+      }
     ) forgejoCPUs
   );
 }
