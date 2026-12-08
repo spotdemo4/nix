@@ -148,6 +148,18 @@ let
     done
   '';
 
+  # Reads the password back from a file in that format, up to its first null
+  kcpasswordDecode = pkgs.writeShellScript "kcpassword-decode" ''
+    key=(125 137 82 35 210 188 221 234 163 185 31)
+    i=0
+    for byte in $(/usr/bin/od -An -v -tu1 "$1"); do
+      (( char = byte ^ key[i % 11] )) || break
+      printf -v octal '%03o' "$char"
+      printf "\\$octal"
+      i=$(( i + 1 ))
+    done
+  '';
+
   # Whether no CI jobs are running, for updates to wait for
   idleCheck = pkgs.writeShellApplication {
     name = "ci-idle";
@@ -270,6 +282,21 @@ in
       /usr/bin/dscl . -passwd /Users/${user} "$password"
       (umask 077 && ${kcpassword} "$password" >/etc/kcpassword)
       unset password
+    fi
+
+    # runner's session locks its screen a few minutes after the display sleeps, which leaves
+    # the console at a password prompt nobody knows, and UI tests in a locked session. The
+    # setting is per user and only sysadminctl, run as that user in its session with its
+    # password, can turn it off.
+    if /bin/launchctl print gui/${toString uid} &>/dev/null; then
+      asRunner=(/bin/launchctl asuser ${toString uid} /usr/bin/sudo --user=${user} --)
+      if [[ $("''${asRunner[@]}" /usr/sbin/sysadminctl -screenLock status 2>&1) != *"is off"* ]]; then
+        echo "turning off ${user}'s screen lock..." >&2
+        password=$(${kcpasswordDecode} /etc/kcpassword)
+        "''${asRunner[@]}" /usr/sbin/sysadminctl -screenLock off -password "$password" ||
+          echo "warning: could not turn off ${user}'s screen lock" >&2
+        unset password
+      fi
     fi
 
     # safaridriver needs the com.apple.safaridriver.allow right without interaction, which
