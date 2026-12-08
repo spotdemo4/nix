@@ -114,6 +114,12 @@ in
     };
   };
 
+  # The data disk is a sparse file on the host, which only gives back the blocks the guest
+  # discards. Without this, the space freed by jobs' builds and podman's prunes stayed taken
+  # on the host until the weekly fstrim, and the image grew to fill the mini's disk.
+  # mkVMOverride, so it merges with vz-vm's definition of /nix instead of losing to it
+  fileSystems."/nix" = lib.mkVMOverride { options = [ "discard" ]; };
+
   # merged with modules/nixos/nix's, as on the other NixOS hosts
   nix.settings.experimental-features = [
     "nix-command"
