@@ -4,8 +4,9 @@
 # files), STATE (the slot's state directory), CLAIMS (directory shared by the workers),
 # RUNNER (the VM's runner), TAP, HOST_ADDRESS, GUEST_ADDRESS, GATEWAY, JOB_TIMEOUT, CPUS
 # (cpuset list), CHECK_IDLE (true to only start jobs while the host leaves the cores idle),
-# MAX_BUSY (percent), SAMPLE (seconds), WAIT_WHILE (a command, or empty), INTERVAL and
-# WORKERS are set by the Nix wrapper, and SLOT by the unit.
+# MAX_BUSY (percent), SAMPLE (seconds), WAIT_WHILE (a command, or empty), LAUNCHER (a
+# command prefix for the VM, or empty), INTERVAL and WORKERS are set by the Nix wrapper,
+# and SLOT by the unit.
 
 # writeShellApplication sets errexit, but command substitutions drop it without this.
 shopt -s inherit_errexit
@@ -134,9 +135,10 @@ stop() {
 trap stop TERM INT
 
 # Runs the job with the given handle in a VM, and sets vm_status to the line the guest
-# reported. Not in a command substitution, whose subshell the trap above couldn't reach.
+# reported, or to "busy" when the launcher couldn't start it. Not in a command
+# substitution, whose subshell the trap above couldn't reach.
 run_vm() {
-  local handle=$1 input
+  local handle=$1 input launcher status=0
   input=$(mktemp -d)
   cp "$STATE/runner.json" "$input/runner.json"
   echo "$handle" >"$input/handle"
@@ -149,13 +151,18 @@ run_vm() {
   truncate -s 4096 "$STATE/status.img"
 
   setup_tap
-  (cd "$STATE" && exec timeout --kill-after=60 "$JOB_TIMEOUT" "$RUNNER/bin/microvm-run") &
+  read -ra launcher <<<"$LAUNCHER"
+  (cd "$STATE" && exec "${launcher[@]}" timeout --kill-after=60 "$JOB_TIMEOUT" "$RUNNER/bin/microvm-run") &
   vm=$!
   # wait returns early when a signal runs the trap, so wait until the VM is really gone
   while kill -0 "$vm" 2>/dev/null; do
-    wait "$vm" || true
+    if wait "$vm"; then status=0; else status=$?; fi
   done
   vm=
+  if ((status == 75)) && [[ -n $LAUNCHER ]]; then
+    vm_status=busy
+    return
+  fi
   vm_status=$(head -n 1 "$STATE/status.img" | tr -d '\0' | sed 's/ *$//')
 }
 
@@ -184,6 +191,11 @@ while ! $stopping; do
     echo "Finished job $handle"
     failures=0
     rm -f "$STATE/runner.json"
+    ;;
+  busy)
+    # the launcher couldn't start the VM, and the registration is still unused
+    echo "Couldn't start a VM for job $handle right now, so leaving it"
+    sleep "$INTERVAL"
     ;;
   "exit 2")
     # another runner took the job first, and the registration is still unused

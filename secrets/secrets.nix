@@ -28,7 +28,10 @@ builtins.mapAttrs (_: secret: secret // { publicKeys = recipients secret.publicK
     keys.mini
   ];
   # a read:admin token, which lists the jobs waiting for a runner (modules/nixos/ci-microvm)
-  "forgejo-runner-api.age".publicKeys = keys.local ++ [ keys.build ];
+  "forgejo-runner-api.age".publicKeys = keys.local ++ [
+    keys.build
+    keys.bench
+  ];
   "github-runner.age".publicKeys = keys.local ++ [ keys.build ];
   "quanta-runner.age".publicKeys = keys.local ++ [ keys.build ];
   "spindle-key.age".publicKeys = keys.local ++ [ keys.build ];

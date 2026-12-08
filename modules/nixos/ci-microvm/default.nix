@@ -130,13 +130,14 @@ let
         GUEST_ADDRESS = "${guestAddress slot}/30";
         GATEWAY = hostAddress slot;
         JOB_TIMEOUT = cfg.jobTimeout;
-        CPUS = cpus;
+        CPUS = if cpus == null then "" else cpus;
         CHECK_IDLE = lib.boolToString cfg.idleCores.enable;
         MAX_BUSY = cfg.idleCores.maxBusy;
         SAMPLE = cfg.idleCores.sampleSeconds;
         WAIT_WHILE = if cfg.waitWhile == null then "" else cfg.waitWhile;
         INTERVAL = cfg.pollInterval;
         WORKERS = lib.length cfg.slots;
+        LAUNCHER = if cfg.launcher == null then "" else cfg.launcher;
       };
       text = builtins.readFile ./worker.sh;
     };
@@ -212,8 +213,22 @@ in
     };
 
     slots = mkOption {
-      type = types.listOf types.str;
-      description = "One cpuset list per worker, which runs one VM at a time on those CPUs.";
+      type = types.listOf (types.nullOr types.str);
+      description = ''
+        One cpuset list per worker, which runs one VM at a time on those CPUs, or null for a
+        worker without cores of its own, whose {option}`launcher` picks them per VM.
+      '';
+    };
+
+    launcher = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "bench-run --ci --cores 2 --";
+      description = ''
+        Command the workers start each VM through, followed by the VM's command, such as one
+        that reserves cores for it. Exit status 75 means it couldn't start the VM right now:
+        the worker gives the job back and tries again later.
+      '';
     };
 
     slicePrefix = mkOption {
@@ -297,6 +312,13 @@ in
   };
 
   config = mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = cfg.idleCores.enable -> !lib.elem null cfg.slots;
+        message = "trev.ciMicrovm.idleCores needs every slot to have cores of its own";
+      }
+    ];
+
     users = {
       users.${user} = {
         isSystemUser = true;
@@ -311,10 +333,10 @@ in
         { slot, cpus }:
         lib.nameValuePair (slice slot) {
           sliceConfig = {
-            AllowedCPUs = cpus;
             MemoryMax = cfg.slotMemory;
             MemorySwapMax = 0;
-          };
+          }
+          // lib.optionalAttrs (cpus != null) { AllowedCPUs = cpus; };
         }
       ) slots
     );
