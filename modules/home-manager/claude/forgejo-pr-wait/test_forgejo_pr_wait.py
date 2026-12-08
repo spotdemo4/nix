@@ -75,17 +75,42 @@ STATUS = {
 }
 
 
-def review(id, state, commit="abc", user=1):
+def review(id, state, commit="abc", user=1, login="pi"):
     return {
         "id": id,
-        "user": {"id": user, "login": "pi"},
+        "user": {"id": user, "login": login},
         "state": state,
         "commit_id": commit,
         "dismissed": False,
         "comments_count": 0,
         "body": "",
         "html_url": f"{BASE}/owner/repo/pulls/1#issuecomment-{id}",
+        "submitted_at": "2026-11-21T09:00:00Z",
+        "updated_at": "2026-11-21T09:00:00Z",
     }
+
+
+def run(id, status, login="pi", pr=1, created="2026-11-21T09:00:00Z"):
+    """A workflow run triggered by requesting a review from login on PR pr."""
+    return {
+        "id": id,
+        "index_in_repo": id,
+        "workflow_id": "review.yaml",
+        "event": "pull_request",
+        "status": status,
+        "created": created,
+        "html_url": f"{BASE}/owner/repo/actions/runs/{id}",
+        "event_payload": json.dumps(
+            {
+                "action": "review_requested",
+                "number": pr,
+                "requested_reviewer": {"login": login},
+            }
+        ),
+    }
+
+
+RUNS = "actions/runs?event=pull_request_review_request&limit=20&page="
 
 
 class ForgejoPrWaitTest(unittest.TestCase):
@@ -103,6 +128,7 @@ class ForgejoPrWaitTest(unittest.TestCase):
         self.fixture("pulls/1/reviews?limit=50&page=1", [review(1, "APPROVED")])
         self.fixture("pulls/1/reviews?limit=50&page=2", [])
         self.timeline([])
+        self.runs([])
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.token_file = os.path.join(directory.name, "token")
@@ -119,6 +145,20 @@ class ForgejoPrWaitTest(unittest.TestCase):
         for number, page in enumerate(pages, 1):
             self.fixture(f"issues/1/timeline?limit=50&page={number}", page)
         self.fixture(f"issues/1/timeline?limit=50&page={len(pages) + 1}", None)
+
+    def runs(self, *pages):
+        """Review runs, newest first, as pages or functions of the clock."""
+        for key in [k for k in self.forgejo.fixtures if k.startswith(RUNS)]:
+            del self.forgejo.fixtures[key]
+
+        def body(page):
+            if callable(page):
+                return lambda clock: {"workflow_runs": page(clock)}
+            return {"workflow_runs": page}
+
+        for number, page in enumerate(pages, 1):
+            self.fixture(f"{RUNS}{number}", body(page))
+        self.fixture(f"{RUNS}{len(pages) + 1}", body([]))
 
     def write_token(self, token):
         with open(self.token_file, "w", encoding="utf-8") as file:
@@ -248,16 +288,22 @@ class ForgejoPrWaitTest(unittest.TestCase):
         self.expect(fpw.Exit.NOT_MERGING, "not merging: no checks reported on abc")
 
     def test_checks_only(self):
-        # A pending review request holds back the default wait, but not --checks-only,
-        # which also skips the timeline: reading it would fail with a 404.
+        # A review run in progress holds back the default wait, but not
+        # --checks-only, which also skips the timeline and the review runs:
+        # reading them would fail with a 404.
         self.fixture("pulls/1/reviews?limit=50&page=1", [review(2, "REQUEST_REVIEW")])
         self.timeline()
         del self.forgejo.fixtures["issues/1/timeline?limit=50&page=1"]
+        self.runs()
+        del self.forgejo.fixtures[f"{RUNS}1"]
         output = self.expect(
             fpw.Exit.NOT_MERGING, "pi: REQUEST_REVIEW", "--checks-only"
         )
         self.assertNotIn("auto-merge", output)
-        self.assertFalse(any(k.startswith("issues/") for k in self.forgejo.requests))
+        self.assertNotIn("review run", output)
+        self.assertFalse(
+            any(k.startswith(("issues/", "actions/")) for k in self.forgejo.requests)
+        )
 
     def test_waits_for_pending_check(self):
         def statuses(clock):
@@ -279,6 +325,137 @@ class ForgejoPrWaitTest(unittest.TestCase):
             {"total_count": 2, "statuses": [failing]},
         )
         self.expect(fpw.Exit.CHECK_FAILED, "lint: failure")
+
+    # Review runs
+
+    def request_review(self):
+        self.fixture("pulls/1/reviews?limit=50&page=1", [review(2, "REQUEST_REVIEW")])
+
+    def test_review_run_failed(self):
+        # Forgejo posts no commit status for a review request's run, so its
+        # failure only shows in the runs.
+        self.request_review()
+        for status in ("failure", "cancelled"):
+            with self.subTest(status):
+                self.runs([run(5, status)])
+                output = self.expect(fpw.Exit.CHECK_FAILED, "review run failed on abc")
+                self.assertIn(
+                    f"pi: review.yaml #5 {status} {BASE}/owner/repo/actions/runs/5",
+                    output,
+                )
+                self.assertEqual(self.clock.now, 0)
+
+    def test_review_run_in_progress(self):
+        # A running review run holds the wait until it posts its review.
+        def reviews(clock):
+            return (
+                [review(2, "REQUEST_REVIEW")]
+                if clock.now < 100
+                else [
+                    review(2, "REQUEST_REVIEW"),
+                    review(3, "APPROVED"),
+                ]
+            )
+
+        self.fixture("pulls/1/reviews?limit=50&page=1", reviews)
+        self.runs(lambda clock: [run(5, "running" if clock.now < 100 else "success")])
+        self.expect(fpw.Exit.NOT_MERGING, "pi: APPROVED")
+        self.assertGreaterEqual(self.clock.now, 100 + fpw.GRACE)
+
+    def test_review_run_finished_without_review(self):
+        self.request_review()
+        self.runs([run(5, "success")])
+        output = self.expect(
+            fpw.Exit.NOT_MERGING, "(review run: review.yaml #5 success"
+        )
+        self.assertIn("pi: REQUEST_REVIEW", output)
+        self.assertGreaterEqual(self.clock.now, fpw.GRACE)
+
+    def test_review_without_run(self):
+        # Nothing is working on a review requested from a person.
+        self.request_review()
+        self.expect(fpw.Exit.NOT_MERGING, "pi: REQUEST_REVIEW")
+        self.assertGreaterEqual(self.clock.now, fpw.GRACE)
+        output = self.expect(fpw.Exit.NOT_MERGING, "(review run: none)")
+        self.assertIn("auto-merge: not scheduled", output)
+
+    def test_unrelated_review_runs(self):
+        # Runs for another PR, another reviewer, or an earlier request don't count.
+        self.request_review()
+        self.runs(
+            [
+                run(7, "running", pr=2),
+                run(6, "running", login="bob"),
+                run(5, "running", created="2026-11-21T08:59:59Z"),
+            ]
+        )
+        self.expect(fpw.Exit.NOT_MERGING, "(review run: none)")
+
+    def test_review_runs_paging(self):
+        # The latest matching run may be on a later page, but paging stops at
+        # the first page that reaches back before the request.
+        self.request_review()
+        self.runs(
+            [run(9, "success", pr=2, created="2026-11-21T09:30:00Z")],
+            [
+                run(5, "failure", created="2026-11-21T09:10:00Z"),
+                run(4, "success", created="2026-11-21T08:00:00Z"),
+            ],
+        )
+        del self.forgejo.fixtures[f"{RUNS}3"]
+        self.expect(fpw.Exit.CHECK_FAILED, "pi: review.yaml #5 failure")
+
+    def test_stale_change_request_without_run(self):
+        # A change request on an older commit, with nobody asked to review again.
+        self.fixture(
+            "pulls/1/reviews?limit=50&page=1", [review(2, "REQUEST_CHANGES", "old")]
+        )
+        self.expect(fpw.Exit.NOT_MERGING, "pi: REQUEST_CHANGES")
+        self.assertGreaterEqual(self.clock.now, fpw.GRACE)
+
+    def test_stale_schedule_with_open_review(self):
+        # A review run may not have registered yet, so an open review keeps GRACE.
+        self.request_review()
+        self.timeline(
+            [{"type": "pull_scheduled_merge", "created_at": "2026-11-21T10:05:00Z"}]
+        )
+        self.expect(fpw.Exit.STALE_AUTO_MERGE, "stale auto-merge")
+        self.assertGreaterEqual(self.clock.now, fpw.GRACE)
+
+    # Stalls
+
+    def test_stalled_check(self):
+        self.fixture(
+            "commits/abc/status?limit=50&page=1",
+            {"total_count": 1, "statuses": [{**STATUS, "status": "pending"}]},
+        )
+        output = self.expect(
+            fpw.Exit.STALLED, "stalled: nothing changed for 180 minutes on abc"
+        )
+        self.assertIn("pending checks:\n  ci: pending", output)
+        self.assertGreaterEqual(self.clock.now, fpw.TIMEOUT * 60)
+        self.assertLess(self.clock.now, fpw.TIMEOUT * 60 + fpw.MAX_INTERVAL)
+
+    def test_stall_timer_restarts(self):
+        # A status that changes, even if it stays pending, counts as progress.
+        def statuses(clock):
+            updated = (
+                STATUS["updated_at"] if clock.now < 200 else "2026-11-21T10:20:00Z"
+            )
+            pending = {**STATUS, "status": "pending", "updated_at": updated}
+            return {"total_count": 1, "statuses": [pending]}
+
+        self.fixture("commits/abc/status?limit=50&page=1", statuses)
+        self.expect(fpw.Exit.STALLED, "nothing changed for 5 minutes", "--timeout", "5")
+        self.assertGreaterEqual(self.clock.now, 200 + 5 * 60)
+
+    def test_stalled_review_run(self):
+        self.request_review()
+        self.runs([run(5, "running")])
+        output = self.expect(fpw.Exit.STALLED, "stalled", "--timeout", "5")
+        self.assertIn("pi: REQUEST_REVIEW", output)
+        self.assertIn("(review run: review.yaml #5 running", output)
+        self.assertNotIn("pending checks", output)
 
     # Other outcomes
 
@@ -425,6 +602,12 @@ class ForgejoPrWaitTest(unittest.TestCase):
         self.expect(fpw.Exit.USAGE, "invalid repo", argv=["-R", "owner", "1"])
         self.expect(fpw.Exit.USAGE, "expected one argument", argv=["1", "-R"])
         self.expect(fpw.Exit.USAGE, "--bogus", argv=["--bogus", "1"])
+        for timeout in ("0", "-5", "1.5", "x"):
+            self.expect(
+                fpw.Exit.USAGE,
+                "expected a positive number",
+                argv=["--timeout", timeout, "1"],
+            )
 
     def test_options_after_pr(self):
         self.expect(

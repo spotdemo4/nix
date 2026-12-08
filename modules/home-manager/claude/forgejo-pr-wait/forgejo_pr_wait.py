@@ -5,12 +5,18 @@ unmergeable, or stops progressing. With --checks-only, it stops once the checks
 pass instead of also waiting for requested reviews, for a PR that isn't meant to
 merge on its own.
 
+A requested review (or a change request on an older commit) only holds the wait
+while a workflow run triggered by requesting that reviewer is still going. A
+reviewer without one, such as a person, isn't waited for.
+
 Exit codes:
   0   merged
-  1   a check failed
+  1   a check failed, or the workflow run triggered by a review request failed
+      or was cancelled. Forgejo posts no commit status for such a run.
   2   not merging: checks passed (or none were reported) and no review is
-      pending, but the PR stayed open. With --checks-only, a pending review
-      doesn't hold this back.
+      pending, but the PR stayed open. A requested reviewer whose workflow run
+      finished without a review, or who has no run at all, isn't pending. With
+      --checks-only, no review is.
   3   closed without merging
   4   stale auto-merge: scheduled only after the checks settled, so it will
       never fire. Reported as soon as the checks and reviews settle, without
@@ -23,6 +29,9 @@ Exit codes:
   7   not mergeable: Forgejo kept reporting the head commit as unmergeable for a
       minute, because it conflicts with the base branch, the PR is a draft, or
       Forgejo's conflict check failed
+  8   stalled: the head commit, checks, reviews, and review runs stayed the
+      same for --timeout minutes (default 180), for example because a CI job
+      hung or never got a runner
   64  usage error
   70  internal error: an unexpected response or a bug in this script
 """
@@ -61,6 +70,16 @@ MAX_INTERVAL = 30
 OUTAGE = 600
 REQUEST_TIMEOUT = 30
 PAGE_SIZE = 50
+# Review runs carry the whole PR in their payload, so fetch fewer per page.
+RUNS_PAGE_SIZE = 20
+# Give up once nothing has changed for this many minutes. Forgejo cancels a hung
+# job after 3 hours by default, and a job no runner picks up after 24.
+TIMEOUT = 180
+
+# Workflow run states for a run that hasn't finished, and for one that finished
+# without succeeding. Forgejo posts the rest (success, skipped) as finished.
+RUN_ACTIVE = ("unknown", "waiting", "running", "blocked")
+RUN_FAILED = ("failure", "cancelled")
 
 # Forgejo's default WORK_IN_PROGRESS_PREFIXES, for versions without a draft field.
 WIP_PREFIXES = ("WIP:", "[WIP]")
@@ -76,6 +95,7 @@ class Exit(IntEnum):
     CHANGES_REQUESTED = 5
     API_ERROR = 6
     NOT_MERGEABLE = 7
+    STALLED = 8
     USAGE = 64
     INTERNAL = 70
 
@@ -207,6 +227,56 @@ def last_schedule(api, pr):
     return events[-1] if events else None
 
 
+def review_runs(api, pr, reviews):
+    """The latest workflow run each reviewer's review request triggered, by login.
+
+    Forgejo posts no commit status for a run triggered by a review request, so
+    this is the only way to see whether one is still going or has failed. Only
+    a run since the reviewer's latest verdict or request counts: an earlier one
+    is the run that produced that verdict, or answered an older request.
+    """
+    since = {}
+    for review in reviews:
+        at = review.get("submitted_at") or review.get("updated_at")
+        if at:
+            since[review["user"].get("login")] = timestamp(at)
+    runs = {}
+    if not since:
+        return runs
+    earliest = min(since.values())
+    page = 0
+    while True:
+        page += 1
+        body = api.get_object(
+            "actions/runs",
+            # Forgejo files these runs under its own event name, though they
+            # report "pull_request".
+            {
+                "event": "pull_request_review_request",
+                "limit": RUNS_PAGE_SIZE,
+                "page": page,
+            },
+        )
+        batch = body.get("workflow_runs") or []
+        # Runs come newest first, so the first match for each reviewer is the latest.
+        for run in batch:
+            try:
+                payload = json.loads(run.get("event_payload") or "")
+            except ValueError:
+                continue
+            if not isinstance(payload, dict) or str(payload.get("number")) != pr:
+                continue
+            login = (payload.get("requested_reviewer") or {}).get("login")
+            if (
+                login in since
+                and login not in runs
+                and timestamp(run["created"]) >= since[login]
+            ):
+                runs[login] = run
+        if not batch or timestamp(batch[-1]["created"]) < earliest:
+            return runs
+
+
 def timestamp(value):
     return datetime.fromisoformat(value).timestamp()
 
@@ -234,18 +304,23 @@ class Waiter:
         checks_only=False,
         clock=time.monotonic,
         sleep=time.sleep,
+        timeout=TIMEOUT,
     ):
         self.api = api
         self.pr = pr
         self.checks_only = checks_only
         self.clock = clock
         self.sleep = sleep
+        self.timeout = timeout
         self.url = f"{api.base_url}/{api.repo}/pulls/{pr}"
         self.interval = INTERVAL
         self.settled_since = None
         self.failing_since = None
         # The head commit Forgejo calls unmergeable, and since when.
         self.unmergeable = None
+        # What the last poll saw, and since when it has stayed the same.
+        self.state = None
+        self.changed_at = None
 
     def run(self):
         while True:
@@ -320,10 +395,23 @@ class Waiter:
 
         self.check_mergeable(pr, sha)
 
-        # A requested review, or a change request on an older commit, still needs
-        # a reviewer to act, unless only the checks matter.
-        settled = all(c.get("status") != "pending" for c in checks) and (
-            self.checks_only or all(r["state"] == "APPROVED" for r in reviews)
+        checks_done = all(c.get("status") != "pending" for c in checks)
+        # A requested review, or a change request on an older commit, needs a
+        # reviewer to act, unless only the checks matter.
+        open_reviews = (
+            [] if self.checks_only else [r for r in reviews if r["state"] != "APPROVED"]
+        )
+        # Look for review runs only once the checks are done, since until then
+        # the wait goes on anyway.
+        runs = {}
+        if checks_done and open_reviews:
+            runs = review_runs(self.api, self.pr, open_reviews)
+            self.check_review_runs(sha, runs)
+        self.check_stalled(pr, sha, checks, reviews, runs)
+
+        # Only a reviewer with a run still going is worth waiting for.
+        settled = checks_done and not any(
+            run["status"] in RUN_ACTIVE for run in runs.values()
         )
         if not settled:
             self.settled_since = None
@@ -334,14 +422,59 @@ class Waiter:
         waited = now - self.settled_since >= GRACE
         # Nothing is meant to merge the PR with --checks-only, so skip the
         # schedule lookup. Before the grace period ends, only a stale schedule
-        # can end the wait, and that needs at least one status: right after a
-        # push, CI may not have registered any yet.
+        # can end the wait, and that needs at least one status (right after a
+        # push, CI may not have registered any yet) and no open review (a
+        # review run may not have registered yet either).
+        early = bool(checks) and not open_reviews
         scheduled_at = None
-        if not self.checks_only and (waited or checks):
+        if not self.checks_only and (waited or early):
             scheduled_at = self.scheduled_at()
         stale = is_stale(scheduled_at, checks)
-        if waited or (stale and checks):
-            self.report_not_merging(pr, sha, checks, reviews, scheduled_at, stale)
+        if waited or (stale and early):
+            self.report_not_merging(pr, sha, checks, reviews, runs, scheduled_at, stale)
+
+    def check_review_runs(self, sha, runs):
+        """Raises Done if a review request's workflow run failed."""
+        failed = {
+            login: run for login, run in runs.items() if run["status"] in RUN_FAILED
+        }
+        if not failed:
+            return
+        print(f"review run failed on {sha}:")
+        for login, run in sorted(failed.items()):
+            print(f"  {login}: {describe_run(run)}")
+        raise Done(Exit.CHECK_FAILED)
+
+    def check_stalled(self, pr, sha, checks, reviews, runs):
+        """Raises Done once nothing has changed for the timeout."""
+        state = (
+            sha,
+            pr.get("mergeable"),
+            sorted(
+                (
+                    c.get("context") or "",
+                    c.get("status") or "",
+                    c.get("updated_at") or "",
+                )
+                for c in checks
+            ),
+            sorted((r["id"], r["state"]) for r in reviews),
+            sorted((login, run["id"], run["status"]) for login, run in runs.items()),
+        )
+        now = self.clock()
+        if state != self.state:
+            self.state = state
+            self.changed_at = now
+            return
+        if now - self.changed_at < self.timeout * 60:
+            return
+        print(f"stalled: nothing changed for {self.timeout} minutes on {sha}")
+        pending = [c for c in checks if c.get("status") == "pending"]
+        if pending:
+            print("pending checks:")
+            self.print_statuses(pending)
+        self.print_reviews(reviews, runs)
+        raise Done(Exit.STALLED)
 
     def scheduled_at(self):
         """When auto-merge was scheduled, or None if it isn't scheduled."""
@@ -373,7 +506,7 @@ class Waiter:
             )
         raise Done(Exit.NOT_MERGEABLE)
 
-    def report_not_merging(self, pr, sha, checks, reviews, scheduled_at, stale):
+    def report_not_merging(self, pr, sha, checks, reviews, runs, scheduled_at, stale):
         code = Exit.STALE_AUTO_MERGE if stale else Exit.NOT_MERGING
         if stale:
             print(
@@ -385,13 +518,7 @@ class Waiter:
         else:
             print(f"not merging: checks passed on {sha}")
         self.print_statuses(checks)
-        if reviews:
-            print("reviews:")
-            for review in reviews:
-                print(
-                    f"  {review['user'].get('login')}: {review['state']} "
-                    f"{review.get('html_url')}"
-                )
+        self.print_reviews(reviews, runs)
         if scheduled_at is not None:
             print(f"auto-merge: scheduled at {scheduled_at}")
         elif not self.checks_only:
@@ -399,12 +526,32 @@ class Waiter:
         print(f"mergeable: {json.dumps(pr.get('mergeable'))}")
         raise Done(code)
 
+    def print_reviews(self, reviews, runs):
+        """Prints each reviewer's latest verdict or request, with its review run."""
+        if not reviews:
+            return
+        print("reviews:")
+        for review in reviews:
+            login = review["user"].get("login")
+            line = f"  {login}: {review['state']} {review.get('html_url')}"
+            if review["state"] != "APPROVED" and not self.checks_only:
+                run = runs.get(login)
+                line += f" (review run: {describe_run(run) if run else 'none'})"
+            print(line)
+
     def print_statuses(self, checks):
         for check in checks:
             target = check.get("target_url") or ""
             if target.startswith("/"):
                 target = self.api.base_url + target
             print(f"  {check.get('context')}: {check.get('status')} {target}")
+
+
+def describe_run(run):
+    return (
+        f"{run.get('workflow_id')} #{run.get('index_in_repo')} "
+        f"{run['status']} {run.get('html_url')}"
+    )
 
 
 class Parser(argparse.ArgumentParser):
@@ -428,6 +575,16 @@ def parse_args(argv):
         action="store_true",
         help="stop once the checks pass, without waiting for reviews",
     )
+    parser.add_argument(
+        "--timeout",
+        type=minutes,
+        default=TIMEOUT,
+        metavar="MINUTES",
+        help=(
+            "give up once the checks, reviews, and review runs stay the same "
+            f"this long (default {TIMEOUT})"
+        ),
+    )
     parser.add_argument("pr", metavar="pr-number")
     args = parser.parse_args(argv)
     if not re.fullmatch(r"[0-9]+", args.pr):
@@ -435,6 +592,12 @@ def parse_args(argv):
     if args.repo is not None and not re.fullmatch(r"[^/\s]+/[^/\s]+", args.repo):
         parser.error(f"invalid repo, expected owner/repo: {args.repo}")
     return args
+
+
+def minutes(value):
+    if not re.fullmatch(r"[0-9]+", value) or int(value) == 0:
+        raise argparse.ArgumentTypeError(f"expected a positive number: {value}")
+    return int(value)
 
 
 def repo_from_remote(remote):
@@ -497,7 +660,7 @@ def main(
         return Exit.API_ERROR
     api = Api(forgejo_url, repo, token, urlopen)
     try:
-        return Waiter(api, args.pr, args.checks_only, clock, sleep).run()
+        return Waiter(api, args.pr, args.checks_only, clock, sleep, args.timeout).run()
     except Exception:  # noqa: BLE001
         # Without this, an uncaught exception would exit 1, as if a check failed.
         traceback.print_exc()
