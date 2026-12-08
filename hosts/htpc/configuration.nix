@@ -9,6 +9,7 @@
 {
   imports = [
     ./hardware.nix
+    (self + /modules/nixos/builders)
     (self + /modules/nixos/gnome-auth-agent)
     (self + /modules/nixos/niks3)
     (self + /modules/nixos/update)
@@ -94,7 +95,6 @@
     };
   };
 
-  age.secrets."builder-key".file = self + /secrets/builder-key.age;
   age.identityPaths = [ "/home/trev/.ssh/id_ed25519" ];
   nix.settings = {
     experimental-features = [
@@ -108,22 +108,11 @@
     extra-substituters = [ "https://nix.trev.zip" ];
     extra-trusted-public-keys = [ "trev:I39N/EsnHkvfmsbx8RUW+ia5dOzojTQNCTzKYij1chU=" ];
     fallback = true;
-    builders-use-substitutes = true;
   };
   # only give local builds CPU time when nothing else (e.g. chromium) wants it
   # the cpu controller is enabled, so this has to be the cgroup cpu.idle rather than nix.daemonCPUSchedPolicy
   systemd.services.nix-daemon.serviceConfig.CPUWeight = "idle";
 
-  nix.buildMachines = [
-    {
-      hostName = "build";
-      sshUser = "builder";
-      sshKey = config.age.secrets."builder-key".path;
-      system = "x86_64-linux";
-      protocol = "ssh-ng";
-      maxJobs = 20;
-    }
-  ];
   nix.extraOptions = ''
     warn-dirty = false
   '';
@@ -283,6 +272,11 @@
     };
   };
   trev = {
+    # x86_64-linux builds stay here
+    builders = {
+      enable = true;
+      linux = false;
+    };
     gnome-auth-agent.enable = true;
     niks3.enable = true;
     update = {

@@ -10,6 +10,7 @@ let
 in
 {
   imports = [
+    ./builder.nix
     ./ci.nix
     (self + /modules/darwin/update)
   ];
