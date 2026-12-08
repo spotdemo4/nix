@@ -32,6 +32,15 @@ in
       # paths that differ only in case would otherwise be renamed, which breaks Linux builds
       # with the Native Linux Builder, since it mounts this store.
       use-case-hack = false;
+      # Like modules/nixos/nix on the NixOS hosts, for CI jobs and the builds other hosts
+      # send here. `extra-` keeps Determinate's own features (external-builders) and the
+      # default system features (apple-virt, ...).
+      extra-experimental-features = [
+        "ca-derivations"
+        "dynamic-derivations"
+        "recursive-nix"
+      ];
+      extra-system-features = [ "recursive-nix" ];
     };
     # Determinate's Native Linux Builder builds the aarch64-linux closure of the runner VM
     determinateNixd.builder.state = "enabled";
