@@ -1,7 +1,36 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { normalizeGraph, parseBuildPlan, pruneGraph, queryBuildPlan } from "./index.mjs";
+import {
+  evaluateHosts,
+  normalizeGraph,
+  parseBuildPlan,
+  pruneGraph,
+  queryBuildPlan,
+} from "./index.mjs";
+
+test("evaluates hosts one at a time", async () => {
+  let running = 0;
+  let mostRunning = 0;
+  const evaluated = [];
+
+  const assemblies = await evaluateHosts(["one", "two", "three"], async (host) => {
+    running += 1;
+    mostRunning = Math.max(mostRunning, running);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    evaluated.push(host);
+    running -= 1;
+    return { toplevel: `/nix/store/${host}.drv` };
+  });
+
+  assert.equal(mostRunning, 1);
+  assert.deepEqual(evaluated, ["one", "two", "three"]);
+  assert.deepEqual(assemblies, {
+    one: { toplevel: "/nix/store/one.drv" },
+    two: { toplevel: "/nix/store/two.drv" },
+    three: { toplevel: "/nix/store/three.drv" },
+  });
+});
 
 test("normalizes versioned derivation JSON", () => {
   const graph = normalizeGraph({

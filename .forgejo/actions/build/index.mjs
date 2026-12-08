@@ -5,8 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 const assemblyExpression = `
-  configurations:
-  builtins.mapAttrs (_: configuration: {
+  configuration: {
     toplevel = configuration.config.system.build.toplevel.drvPath;
     systemPath = configuration.config.system.path.drvPath;
     etc = configuration.config.system.build.etc.drvPath;
@@ -18,8 +17,19 @@ const assemblyExpression = `
         ]) configuration.config.home-manager.users
       )
     );
-  }) configurations
+  }
 `;
+
+// Evaluates one host at a time, each in its own Nix process, so the job's memory peaks at the
+// largest host's (around 7 GB) rather than every host's at once (around 14 GB), which is over
+// the 8 GB each Forgejo runner on the build host gets.
+export async function evaluateHosts(hosts, evaluate) {
+  const assemblies = {};
+  for (const host of hosts) {
+    assemblies[host] = await evaluate(host);
+  }
+  return assemblies;
+}
 
 export function pruneGraph(graph, assemblyPaths) {
   const excluded = new Set(assemblyPaths);
@@ -225,10 +235,25 @@ export async function main() {
   const assemblies = await group("Evaluate NixOS configurations", async () => {
     const { stdout } = await run(
       "nix",
-      ["eval", "--json", `${flake}#nixosConfigurations`, "--apply", assemblyExpression],
+      ["eval", "--json", `${flake}#nixosConfigurations`, "--apply", "builtins.attrNames"],
       { cwd, capture: true },
     );
-    return JSON.parse(stdout);
+
+    return evaluateHosts(JSON.parse(stdout), async (host) => {
+      console.log(`Evaluating ${host}`);
+      const { stdout } = await run(
+        "nix",
+        [
+          "eval",
+          "--json",
+          `${flake}#nixosConfigurations.${JSON.stringify(host)}`,
+          "--apply",
+          assemblyExpression,
+        ],
+        { cwd, capture: true },
+      );
+      return JSON.parse(stdout);
+    });
   });
 
   const hostAssemblies = Object.values(assemblies);
