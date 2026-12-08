@@ -205,7 +205,9 @@ in
       gid = 20;
       createHome = true;
       shell = "/bin/bash";
-      description = "Forgejo runner";
+      # sysadminctl won't add a user whose full name another has, as the hidden forgejo-runner
+      # user's "Forgejo runner" is
+      description = "CI runner";
     };
   };
 
