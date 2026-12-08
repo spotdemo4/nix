@@ -133,6 +133,22 @@ let
   # Writes the password in /etc/kcpassword's format, which loginwindow logs the auto-login
   # user in with: XORed with a fixed key and null-padded to a multiple of 12 bytes, with at
   # least one null.
+  # macOS's rule for changing admin trust settings, with root allowed without the admin password
+  # dialog it otherwise shows in runner's session, which nobody answers
+  trustSettingsRight = pkgs.writeText "com.apple.trust-settings.admin.plist" (
+    lib.generators.toPlist { escape = true; } {
+      class = "rule";
+      comment = "For modifying Trust Settings in the Admin domain. Requires entitlement, root or admin authentication.";
+      k-of-n = 1;
+      rule = [
+        "entitled"
+        "is-root"
+        "authenticate-admin"
+      ];
+      version = 1;
+    }
+  );
+
   kcpassword = pkgs.writeShellScript "kcpassword" ''
     key=(125 137 82 35 210 188 221 234 163 185 31)
     password=$1
@@ -269,6 +285,20 @@ in
       /usr/bin/dscl . -passwd /Users/${user} "$password"
       (umask 077 && ${kcpassword} "$password" >/etc/kcpassword)
       unset password
+    fi
+
+    # The Safari interop lanes trust a CA in the System keychain as root. macOS (since 15) only
+    # changes this right with consent given in a GUI session, so it may need writing by hand
+    # once, and again if a macOS update resets it.
+    if ! /usr/bin/security authorizationdb read com.apple.trust-settings.admin 2>/dev/null |
+      /usr/bin/grep -q '<string>is-root</string>'; then
+      echo "letting root change admin trust settings without a dialog..." >&2
+      if ! /usr/bin/security authorizationdb write com.apple.trust-settings.admin \
+        <${trustSettingsRight}; then
+        printf >&2 '\e[1;33mwarning: could not change com.apple.trust-settings.admin; in Terminal in a GUI session, run:\e[0m\n'
+        printf >&2 '  sudo security authorizationdb write com.apple.trust-settings.admin < %s\n' \
+          ${trustSettingsRight}
+      fi
     fi
 
     # Skips the Setup Assistant screens of a first login, which would wait for someone to click
