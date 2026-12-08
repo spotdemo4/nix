@@ -5,6 +5,10 @@
 #   running job: whatever else wants CCD1 mostly gets pushed onto CCD0.
 # - Each worker runs at most one job at a time with `forgejo-runner one-job`, on 2 cores of
 #   its own like the build host's runners, so concurrent jobs can't starve each other's tests.
+# - Each slot also has a memory cap of its own, so a job that runs out of memory is killed
+#   alone instead of throttling the other slots' jobs to a standstill.
+# - Workers remove any containers left in their slot while no runner is running there, since
+#   a runner that crashes mid-job leaves its containers running.
 # - Workers only start a job while the desktop leaves their cores idle, and not once hypridle
 #   has marked the user idle (it suspends 25 minutes later), so jobs have time to finish.
 # - The runner registers with the same scopes and labels as the build host, so the desktop
@@ -26,6 +30,9 @@ let
     "14-15,30-31"
   ];
   workers = lib.length slotCPUs;
+  # each slot's memory cap, like the build host's runners, which also run 4 evaluation
+  # workers per job
+  slotMemoryGiB = 8;
   # seconds a worker waits after finding no job in any scope, or while its cores are busy
   pollInterval = 10;
   # a worker only asks for a job when the desktop used at most this percent of its cores
@@ -102,14 +109,19 @@ let
     slot: cpus:
     pkgs.writeShellApplication {
       name = "desktop-ci-worker-${toString slot}";
-      runtimeInputs = with pkgs; [
+      runtimeInputs = [
+        config.virtualisation.podman.package
+      ]
+      ++ (with pkgs; [
         coreutils
         forgejo-runner
         gnugrep
         procps
-      ];
+      ]);
       runtimeEnv = {
         CONFIGS = lib.concatStringsSep " " (map (slotConfig slot) (lib.attrNames connections));
+        CONTAINER_HOST = "unix://${socket}";
+        SLICE_DIR = "/sys/fs/cgroup/ci.slice/${slice slot}";
         CPUS = cpus;
         MAX_BUSY = maxBusy;
         SAMPLE = sampleSeconds;
@@ -141,16 +153,23 @@ in
   # to user.slice (the desktop session) and system.slice, which both have the default 100.
   # The ci-N slots nest under it.
   systemd.slices = {
-    # 10x the default CPU weight, and a memory cap so jobs can't push the desktop into OOM
+    # 10x the default CPU weight, and a memory cap so jobs can't push the desktop into OOM.
+    # There's no MemoryHigh here: throttling is shared by every slot under it, so one job
+    # stuck over it stalled all of them. The slots' own caps add up to this one.
     ci.sliceConfig = {
       CPUWeight = 1000;
-      MemoryHigh = "24G";
-      MemoryMax = "32G";
+      MemoryMax = "${toString (workers * slotMemoryGiB)}G";
     };
   }
   // lib.listToAttrs (
     lib.imap1 (
-      slot: cpus: lib.nameValuePair "ci-${toString slot}" { sliceConfig.AllowedCPUs = cpus; }
+      slot: cpus:
+      lib.nameValuePair "ci-${toString slot}" {
+        sliceConfig = {
+          AllowedCPUs = cpus;
+          MemoryMax = "${toString slotMemoryGiB}G";
+        };
+      }
     ) slotCPUs
   );
 
@@ -205,6 +224,10 @@ in
           RestartSec = 10;
           # leave the runner time to cancel its job and remove the containers
           TimeoutStopSec = 120;
+          # The runner shares the slot's memory cap with its job's containers (whose
+          # processes come from podman, not this unit); when the job goes over it, the
+          # kernel should kill the job, so the runner can report the failure and clean up
+          OOMScoreAdjust = -1000;
         };
       }
     ) (lib.range 1 workers)

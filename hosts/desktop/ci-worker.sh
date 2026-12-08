@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # Runs Forgejo CI jobs one at a time on this worker's cores, but only starts one while the
 # desktop leaves those cores idle, and while no suspend is coming.
-# CONFIGS (one runner config per scope), CPUS (cpuset list), MAX_BUSY (percent), SAMPLE
-# (seconds), IDLE_FILE, IDLE_USER, INTERVAL and WORKERS are set by the Nix wrapper, and SLOT
-# by the unit.
+# CONFIGS (one runner config per scope), CONTAINER_HOST (podman socket), SLICE_DIR (the slot's
+# cgroup), CPUS (cpuset list), MAX_BUSY (percent), SAMPLE (seconds), IDLE_FILE, IDLE_USER,
+# INTERVAL and WORKERS are set by the Nix wrapper, and SLOT by the unit.
 
 # writeShellApplication sets errexit, but command substitutions drop it without this.
 shopt -s inherit_errexit
@@ -48,11 +48,30 @@ suspend_coming() {
     test -e "/run/user/$(id -u "$IDLE_USER")/$IDLE_FILE"
 }
 
+# Removes the containers running in this worker's slot. Only call it while no runner runs
+# here: then any container is left over from a runner that crashed mid-job without removing
+# it, and it would hold the slot's cores and memory, and keep the worker from taking jobs,
+# until removed. A crash can't be told apart by exit status, since a Go panic exits with 2
+# like finding no job.
+remove_leftovers() {
+  local scope id
+  for scope in "$SLICE_DIR"/libpod-*.scope; do
+    # skips conmon's scopes, and the pattern itself when nothing matches
+    [[ $(basename "$scope") =~ ^libpod-([0-9a-f]{64})\.scope$ ]] || continue
+    id=${BASH_REMATCH[1]}
+    echo "Removing container $id, left running in this slot by a previous job" >&2
+    podman rm --force --volumes "$id" >/dev/null ||
+      echo "Failed to remove container $id" >&2
+  done
+}
+
 # Spread the workers out so they don't all ask Forgejo at the same moment
 sleep $(((SLOT - 1) * INTERVAL / WORKERS))
 
 read -ra runner_configs <<<"$CONFIGS"
 while true; do
+  remove_leftovers
+
   if suspend_coming || ! cores_idle; then
     sleep "$INTERVAL"
     continue
