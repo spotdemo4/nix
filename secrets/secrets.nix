@@ -103,6 +103,9 @@ builtins.mapAttrs (_: secret: secret // { publicKeys = recipients secret.publicK
     keys.dev
   ];
 
+  # desktop CI's Forgejo token, which lists the jobs waiting for a runner
+  "desktop-ci-api.age".publicKeys = keys.local;
+
   # development machines
   "android-keystore.age".publicKeys = keys.local ++ [ keys.devTrev ];
   "android-keystore-password.age".publicKeys = keys.local ++ [ keys.devTrev ];

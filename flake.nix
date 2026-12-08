@@ -75,6 +75,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # microvm.nix, for the desktop's CI job VMs
+    microvm = {
+      url = "github:microvm-nix/microvm.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # nix vscode extensions
     nix4vscode = {
       url = "github:nix-community/nix4vscode";

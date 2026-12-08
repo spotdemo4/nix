@@ -1,21 +1,30 @@
-# Runs Forgejo CI jobs on the desktop's second CCD while it isn't needed.
+# Runs Forgejo CI jobs on the desktop's second CCD while it isn't needed, each in a VM.
 #
-# - Job containers run on CCD1 (CPUs 8-15 and their SMT siblings), so games keep CCD0's
-#   L3 cache to themselves. They get high CPU priority there, so the desktop can't starve a
-#   running job: whatever else wants CCD1 mostly gets pushed onto CCD0.
-# - Each worker runs at most one job at a time with `forgejo-runner one-job`, on 2 cores of
-#   its own like the build host's runners, so concurrent jobs can't starve each other's tests.
-# - Each slot also has a memory cap of its own, so a job that runs out of memory is killed
-#   alone instead of throttling the other slots' jobs to a standstill.
-# - Workers remove any containers left in their slot while no runner is running there, since
-#   a runner that crashes mid-job leaves its containers running.
+# - Every job runs in a fresh microVM (./ci-vm.nix) with a kernel of its own. Jobs used to
+#   run in privileged containers on the desktop's kernel, which gave them root on the
+#   desktop, and gave their nix builds the desktop's build user UIDs: the desktop's
+#   nix-daemon kills every process of a build user before it builds with it, so local
+#   builds killed CI's.
+# - The VMs run on CCD1 (CPUs 8-15 and their SMT siblings), so games keep CCD0's L3 cache to
+#   themselves. They get high CPU priority there, so the desktop can't starve a running job:
+#   whatever else wants CCD1 mostly gets pushed onto CCD0.
+# - Each worker runs one VM at a time, on 2 cores of its own like the build host's runners,
+#   so concurrent jobs can't starve each other's tests, and under a memory cap of its own.
+# - Workers ask Forgejo for waiting jobs they can take, and only start a VM for one, which
+#   runs `forgejo-runner one-job --handle` for exactly that job. Each VM gets a runner
+#   registration that Forgejo deletes after its one job, so a job that reads it can't use
+#   it to take other jobs, and their secrets.
 # - Workers only start a job while the desktop leaves their cores idle, and not once hypridle
 #   has marked the user idle (it suspends 25 minutes later), so jobs have time to finish.
-# - The runner registers with the same scopes and labels as the build host, so the desktop
-#   picks up whatever the build host hasn't taken yet.
-# - Stopping a worker (including on a deploy that changes it) cancels its running job.
+# - The VMs reach the internet through NAT, but not the desktop, the LAN, the tailnet, the
+#   WireGuard network or each other.
+# - The runner takes the same labels as the build host's, so the desktop picks up whatever
+#   the build host hasn't taken yet.
+# - Stopping a worker (including on a deploy that changes it) shuts its VM down, which
+#   cancels its job.
 {
   config,
+  inputs,
   lib,
   pkgs,
   self,
@@ -30,98 +39,83 @@ let
     "14-15,30-31"
   ];
   workers = lib.length slotCPUs;
-  # each slot's memory cap, like the build host's runners, which also run 4 evaluation
-  # workers per job
+  # each slot's memory cap, like the build host's runners; ./ci-vm.nix's memory fits in it
   slotMemoryGiB = 8;
-  # seconds a worker waits after finding no job in any scope, or while its cores are busy
+  # seconds a worker waits after finding no job, or while its cores are busy
   pollInterval = 10;
   # a worker only asks for a job when the desktop used at most this percent of its cores
   # over the sample
   maxBusy = 25;
   sampleSeconds = 5;
+  # longer than the runner's own 3 hour job timeout, so it can report the job as failed
+  jobTimeout = "4h";
 
-  # Workers run as root: hypridle's idle file is in the user's private runtime directory,
-  # and the rootful podman socket the jobs need is root access anyway.
+  # Workers run as root, to read hypridle's idle file in the user's private runtime
+  # directory and to create the VMs' tap devices. QEMU drops to its own user once started.
   # The hypridle home-manager module keeps this file in its runtime directory while idle.
   idleUser = "trev";
   idleFile = "idle";
+  vmUser = "desktop-ci";
   stateDir = "/var/lib/desktop-ci";
+  claims = "/run/desktop-ci";
   url = "https://trev.zip/";
-  socket = "/run/podman/podman.sock";
   labels = (import (self + /lib/forgejo-runner/labels.nix) { inherit lib; }).forgejo;
   slice = slot: "ci-${toString slot}.slice";
 
-  # scope -> registration token secret, matching the build host's runner
-  connections = {
-    global = "forgejo-runner";
-  };
+  # Each slot's VM is alone on a tap device, with a /30 of this /16
+  subnet = "10.233.0.0/16";
+  hostAddress = slot: "10.233.${toString slot}.1";
+  guestAddress = slot: "10.233.${toString slot}.2";
+  tap = slot: "ci-tap${toString slot}";
+  # what the VMs may not reach through the desktop: the LAN, the WireGuard network, the
+  # tailnet, link-local addresses, multicast, and the other VMs
+  privateRanges = [
+    "10.0.0.0/8"
+    "100.64.0.0/10"
+    "169.254.0.0/16"
+    "172.16.0.0/12"
+    "192.168.0.0/16"
+    "224.0.0.0/4"
+  ];
 
-  slotConfig =
-    slot: conn:
-    (pkgs.formats.json { }).generate "desktop-ci-${toString slot}-${conn}.json" {
-      # job output goes to Forgejo, and idle polling would flood the journal at info
-      log.level = "warn";
-      runner = {
-        file = "${stateDir}/${conn}/.runner";
-        capacity = 1;
-        inherit labels;
-        # Python counts every CPU of the desktop, not the 4 threads of the slot, so
-        # nix-fast-build would start 32 evaluation workers per job
-        envs.PYTHON_CPU_COUNT = "4";
-      };
-      # each worker gets its own cache, since the cache server keeps its database locked
-      # while the job runs
-      cache = {
-        enabled = true;
-        dir = "${stateDir}/cache/${toString slot}";
-      };
-      container = {
-        network = "host";
-        privileged = true;
-        docker_host = "unix://${socket}";
-        options = "--cgroup-parent=${slice slot}";
-      };
-    };
-
-  register = pkgs.writeShellApplication {
-    name = "desktop-ci-register";
-    runtimeInputs = with pkgs; [
-      coreutils
-      curl
-      forgejo-runner
-      gnused
-      jq
-    ];
-    runtimeEnv = {
-      STATE = stateDir;
-      URL = url;
-      NAME = config.networking.hostName;
-      VERSION = "v${pkgs.forgejo-runner.version}";
-      LABELS = lib.concatStringsSep " " labels;
-      CONNECTIONS = lib.concatStringsSep " " (
-        lib.mapAttrsToList (conn: secret: "${conn}=${config.age.secrets.${secret}.path}") connections
-      );
-    };
-    text = builtins.readFile (self + /lib/forgejo-runner/register.sh);
-  };
+  vm =
+    (inputs.nixpkgs.lib.nixosSystem {
+      specialArgs = { inherit inputs self; };
+      modules = [
+        inputs.microvm.nixosModules.microvm
+        ./ci-vm.nix
+        { nixpkgs.hostPlatform = pkgs.stdenv.hostPlatform.system; }
+      ];
+    }).config.microvm.declaredRunner;
 
   worker =
     slot: cpus:
     pkgs.writeShellApplication {
       name = "desktop-ci-worker-${toString slot}";
-      runtimeInputs = [
-        config.virtualisation.podman.package
-      ]
-      ++ (with pkgs; [
+      runtimeInputs = with pkgs; [
         coreutils
+        curl
         forgejo-runner
-        gnugrep
+        gnused
+        gnutar
+        iproute2
+        jq
         procps
-      ]);
+      ];
       runtimeEnv = {
-        CONFIGS = lib.concatStringsSep " " (map (slotConfig slot) (lib.attrNames connections));
-        CONTAINER_HOST = "unix://${socket}";
-        SLICE_DIR = "/sys/fs/cgroup/ci.slice/${slice slot}";
+        URL = url;
+        RUNNER_NAME = "${config.networking.hostName}-${toString slot}";
+        LABELS = lib.concatStringsSep "," labels;
+        REGISTRATION_TOKEN = config.age.secrets.forgejo-runner.path;
+        API_TOKEN = config.age.secrets.desktop-ci-api.path;
+        STATE = "${stateDir}/${toString slot}";
+        CLAIMS = claims;
+        RUNNER = vm;
+        TAP = tap slot;
+        HOST_ADDRESS = "${hostAddress slot}/30";
+        GUEST_ADDRESS = "${guestAddress slot}/30";
+        GATEWAY = hostAddress slot;
+        JOB_TIMEOUT = jobTimeout;
         CPUS = cpus;
         MAX_BUSY = maxBusy;
         SAMPLE = sampleSeconds;
@@ -134,20 +128,20 @@ let
     };
 in
 {
-  # CI gets its own rootful podman, so pruning it never touches the user's docker images
-  virtualisation.podman = {
-    enable = true;
-    autoPrune = {
-      enable = true;
-      flags = [ "--all" ];
-    };
+  age.secrets = {
+    # registers the VMs' one-job runners, like the build host's runners register
+    forgejo-runner.file = self + /secrets/forgejo-runner.age;
+    # a read:admin token, to list the jobs waiting for a runner
+    desktop-ci-api.file = self + /secrets/desktop-ci-api.age;
   };
-  # resolve short image names like gitea/runner-images without asking which registry
-  virtualisation.containers.registries.settings.unqualified-search-registries = [ "docker.io" ];
 
-  age.secrets = lib.mapAttrs' (
-    _: secret: lib.nameValuePair secret { file = self + /secrets/${secret}.age; }
-  ) connections;
+  users = {
+    users.${vmUser} = {
+      isSystemUser = true;
+      group = vmUser;
+    };
+    groups.${vmUser} = { };
+  };
 
   # CPU weight only counts against sibling cgroups, so ci.slice sits at the top level, next
   # to user.slice (the desktop session) and system.slice, which both have the default 100.
@@ -173,63 +167,75 @@ in
     ) slotCPUs
   );
 
-  systemd.services = {
-    desktop-ci-register = {
-      description = "Register the desktop's Forgejo runners";
-      wantedBy = [ "multi-user.target" ];
-      wants = [ "network-online.target" ];
-      after = [ "network-online.target" ];
-      startLimitIntervalSec = 0;
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        StateDirectory = "desktop-ci";
-        StateDirectoryMode = "0700";
-        ExecStart = lib.getExe register;
-        Restart = "on-failure";
-        RestartSec = 30;
-      };
-    };
-  }
-  // lib.listToAttrs (
-    map (
-      slot:
+  # the workers claim jobs here, so two of them don't start a VM for the same one
+  systemd.tmpfiles.rules = [ "d ${claims} 0700 root root 1d" ];
+
+  systemd.services = lib.listToAttrs (
+    lib.imap1 (
+      slot: cpus:
       lib.nameValuePair "desktop-ci-${toString slot}" {
         description = "Desktop CI worker ${toString slot}";
         wantedBy = [ "multi-user.target" ];
-        requires = [
-          "desktop-ci-register.service"
-          "podman.socket"
-        ];
+        wants = [ "network-online.target" ];
         after = [
-          "desktop-ci-register.service"
-          "podman.socket"
+          "network-online.target"
+          "firewall.service"
         ];
-        environment = {
-          SLOT = toString slot;
-          # the runner caches actions in ~/.cache/act; one home per worker keeps them from
-          # cloning into the same place
-          HOME = "${stateDir}/home-${toString slot}";
-        };
+        environment.SLOT = toString slot;
         serviceConfig = {
           Slice = slice slot;
-          WorkingDirectory = "${stateDir}/home-${toString slot}";
-          StateDirectory = [
-            "desktop-ci"
-            "desktop-ci/home-${toString slot}"
-          ];
+          ExecStart = lib.getExe (worker slot cpus);
+          StateDirectory = "desktop-ci/${toString slot}";
           StateDirectoryMode = "0700";
-          ExecStart = lib.getExe (worker slot (lib.elemAt slotCPUs (slot - 1)));
           Restart = "always";
           RestartSec = 10;
-          # leave the runner time to cancel its job and remove the containers
-          TimeoutStopSec = 120;
-          # The runner shares the slot's memory cap with its job's containers (whose
-          # processes come from podman, not this unit); when the job goes over it, the
-          # kernel should kill the job, so the runner can report the failure and clean up
-          OOMScoreAdjust = -1000;
+          # Only the worker gets SIGTERM, and shuts its VM down so the guest's runner can
+          # cancel its job; systemd kills what's left once TimeoutStopSec is up
+          KillMode = "mixed";
+          TimeoutStopSec = 150;
         };
       }
-    ) (lib.range 1 workers)
+    ) slotCPUs
   );
+
+  networking = {
+    networkmanager.unmanaged = [ "interface-name:ci-tap*" ];
+    firewall = {
+      extraCommands = ''
+        # The VMs may not reach the desktop itself
+        ip46tables -w -I nixos-fw -i ci-tap+ -j nixos-fw-refuse
+
+        # They may reach the internet, but no private addresses
+        iptables -w -N desktop-ci-fwd 2>/dev/null || iptables -w -F desktop-ci-fwd
+        iptables -w -C FORWARD -j desktop-ci-fwd 2>/dev/null || iptables -w -I FORWARD -j desktop-ci-fwd
+        iptables -w -A desktop-ci-fwd -o ci-tap+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+        iptables -w -A desktop-ci-fwd -o ci-tap+ -j DROP
+        ${lib.concatMapStrings (range: ''
+          iptables -w -A desktop-ci-fwd -i ci-tap+ -d ${range} -j DROP
+        '') privateRanges}
+        iptables -w -A desktop-ci-fwd -i ci-tap+ -j ACCEPT
+
+        # They have no IPv6 to forward
+        ip6tables -w -N desktop-ci-fwd 2>/dev/null || ip6tables -w -F desktop-ci-fwd
+        ip6tables -w -C FORWARD -j desktop-ci-fwd 2>/dev/null || ip6tables -w -I FORWARD -j desktop-ci-fwd
+        ip6tables -w -A desktop-ci-fwd -i ci-tap+ -j DROP
+        ip6tables -w -A desktop-ci-fwd -o ci-tap+ -j DROP
+
+        iptables -w -t nat -N desktop-ci-nat 2>/dev/null || iptables -w -t nat -F desktop-ci-nat
+        iptables -w -t nat -C POSTROUTING -j desktop-ci-nat 2>/dev/null || iptables -w -t nat -A POSTROUTING -j desktop-ci-nat
+        iptables -w -t nat -A desktop-ci-nat -s ${subnet} ! -d ${subnet} -j MASQUERADE
+      '';
+      extraStopCommands = ''
+        for cmd in iptables ip6tables; do
+          $cmd -w -D FORWARD -j desktop-ci-fwd 2>/dev/null || true
+          $cmd -w -F desktop-ci-fwd 2>/dev/null || true
+          $cmd -w -X desktop-ci-fwd 2>/dev/null || true
+        done
+        iptables -w -t nat -D POSTROUTING -j desktop-ci-nat 2>/dev/null || true
+        iptables -w -t nat -F desktop-ci-nat 2>/dev/null || true
+        iptables -w -t nat -X desktop-ci-nat 2>/dev/null || true
+      '';
+    };
+  };
+  boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = true;
 }
