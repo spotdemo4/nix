@@ -1,9 +1,11 @@
 # Runs Forgejo CI jobs on the Mac mini.
 #
-# - macOS jobs run directly on the host (forgejo-runner's `host` backend) as a `runner` user.
-#   They aren't isolated from each other or from the host, like the privileged job containers
-#   on the Linux runners. The user is a trusted Nix user, so jobs are root-equivalent, as they
-#   are in those containers.
+# - macOS jobs run directly on the host (forgejo-runner's `host` backend) as a `runner` user,
+#   one at a time. Before each, ./ci-reset.sh stops what earlier jobs left running, erases the
+#   simulators and deletes what they wrote to runner's home and /tmp. That keeps jobs from
+#   seeing each other's leftovers, but isn't a security boundary: the user is a trusted Nix
+#   user, so jobs are root-equivalent, as they are in the privileged job containers on the
+#   Linux runners, and the Nix store is shared.
 # - The runner runs as a launch agent in `runner`'s desktop session, which macOS logs in at
 #   boot, rather than as a daemon: Safari, and so safaridriver, only work in a logged-in GUI
 #   session, as on GitHub's macOS runners. Auto-login needs FileVault off.
@@ -50,18 +52,20 @@ let
     zstd
   ];
 
+  workDir = "${stateDir}/work";
+
   runnerConfig = (pkgs.formats.json { }).generate "forgejo-runner.json" {
-    log.level = "info";
+    # `one-job --wait` logs every time it asks for a job at info, and job output goes to Forgejo
+    log.level = "warn";
     runner = {
       file = "${stateDir}/global/.runner";
-      capacity = 2;
       inherit labels;
     };
     cache = {
       enabled = true;
       dir = "${stateDir}/cache";
     };
-    host.workdir_parent = "${stateDir}/work";
+    host.workdir_parent = workDir;
   };
 
   register = pkgs.writeShellApplication {
@@ -84,13 +88,63 @@ let
     text = builtins.readFile (self + /lib/forgejo-runner/register.sh);
   };
 
+  reset = pkgs.writeShellApplication {
+    name = "forgejo-runner-reset";
+    runtimeEnv = {
+      # set here rather than inherited, since the reset deletes most of it
+      HOME = home;
+      MARKER = jobMarker;
+      STATE = stateDir;
+      WORK = workDir;
+    };
+    text = builtins.readFile ./ci-reset.sh;
+  };
+
+  # Host jobs inherit the runner's environment, so this tells the reset which processes they
+  # started, wherever those end up
+  jobMarker = "FORGEJO_RUNNER_JOB";
+
+  # A plain script rather than a writeShellApplication, whose PATH and variables jobs would
+  # inherit
   runnerScript = pkgs.writeShellScript "forgejo-runner-agent" ''
     ${lib.getExe register}
     # Safari's WebDriver support is off by default, per user, and turning it on needs root.
     # safaridriver creates its files as the user that ran sudo.
     /usr/bin/sudo -n /usr/bin/safaridriver --enable ||
       echo "warning: could not enable Safari's WebDriver support" >&2
-    exec ${lib.getExe pkgs.forgejo-runner} daemon --config ${runnerConfig}
+
+    # Passes launchd's SIGTERM on to the runner, which cancels the job. Bash only runs the
+    # trap while it waits, which is why the runner and sleeps run in the background.
+    child=
+    trap 'if [[ -n $child ]]; then kill -TERM "$child" 2>/dev/null; wait "$child"; fi; exit 0' TERM INT
+
+    # One job at a time, each after a reset, which also covers what a job left before a crash
+    # or a restart of the agent
+    while true; do
+      until ${lib.getExe reset}; do
+        echo "warning: could not reset for the next job, trying again in a minute" >&2
+        sleep 60 &
+        child=$!
+        wait "$child"
+        child=
+      done
+      echo "$(/bin/date '+%F %T') Waiting for a job"
+
+      ${jobMarker}=1 ${lib.getExe pkgs.forgejo-runner} one-job --wait --config ${runnerConfig} &
+      child=$!
+      status=0
+      wait "$child" || status=$?
+      child=
+      echo "$(/bin/date '+%F %T') forgejo-runner one-job exited with $status"
+
+      # Errors are mostly Forgejo being unreachable; don't ask it again right away
+      if [[ $status != 0 ]]; then
+        sleep 30 &
+        child=$!
+        wait "$child"
+        child=
+      fi
+    done
   '';
 
   runnerPlist = pkgs.writeText "${runnerLabel}.plist" (
@@ -165,12 +219,17 @@ let
     name = "ci-idle";
     runtimeInputs = [ pkgs.openssh ];
     text = ''
-      # macOS jobs run as children of the runner, in runner's session. There's no runner to
-      # print while runner is logged out.
+      # macOS jobs run as children of `forgejo-runner one-job`, which the agent runs in runner's
+      # session, and which has none while it waits for a job. The agent's other children are
+      # the reset and sleeps between jobs. There's no agent to print while runner is logged out.
       pid=$({ /bin/launchctl print gui/${toString uid}/${runnerLabel} 2>/dev/null || true; } |
         /usr/bin/awk '$1 == "pid" { print $3; exit }')
-      if [[ -n $pid ]] && /usr/bin/pgrep -P "$pid" >/dev/null; then
-        exit 1
+      if [[ -n $pid ]]; then
+        for child in $(/usr/bin/pgrep -P "$pid" || true); do
+          if /usr/bin/pgrep -P "$child" >/dev/null; then
+            exit 1
+          fi
+        done
       fi
 
       # arm64 Linux jobs run in containers in the VM, whose root account lets this host's
