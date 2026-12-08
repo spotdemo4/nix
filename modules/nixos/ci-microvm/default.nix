@@ -1,0 +1,381 @@
+# Runs Forgejo CI jobs on a host, each in a fresh microVM (./guest.nix).
+#
+# - Each job's VM has a kernel of its own. Jobs used to run in privileged containers on the
+#   host's kernel, which gave them root on the host, and gave their nix builds the host's
+#   build user UIDs: the host's nix-daemon kills every process of a build user before it
+#   builds with it, so the host's builds killed CI's.
+# - Each worker has a slot: cores of its own, so concurrent jobs can't starve each other's
+#   tests, and a memory cap of its own. It runs one VM at a time.
+# - Workers ask Forgejo for waiting jobs they can take, and only start a VM for one, which
+#   runs `forgejo-runner one-job --handle` for exactly that job. Each VM gets a runner
+#   registration that Forgejo deletes after its one job, so a job that reads it can't use
+#   it to take other jobs, and their secrets.
+# - The VMs reach the internet through NAT, but not the host, private networks (the LAN, a
+#   WireGuard network, a tailnet) or each other.
+# - Stopping a worker (including on a deploy that changes it) shuts its VM down, which
+#   cancels its job.
+{
+  config,
+  inputs,
+  lib,
+  pkgs,
+  self,
+  ...
+}:
+let
+  inherit (lib)
+    mkEnableOption
+    mkIf
+    mkOption
+    types
+    ;
+  cfg = config.trev.ciMicrovm;
+
+  user = "ci-microvm";
+  claims = "/run/ci-microvm";
+  slots = lib.imap1 (slot: cpus: { inherit slot cpus; }) cfg.slots;
+  unit = slot: "ci-microvm-${toString slot}";
+  slice = slot: "${cfg.slicePrefix}${toString slot}";
+
+  # Each slot's VM is alone on a tap device, with a /30 of this /16
+  subnet = "10.233.0.0/16";
+  hostAddress = slot: "10.233.${toString slot}.1";
+  guestAddress = slot: "10.233.${toString slot}.2";
+  tap = slot: "ci-tap${toString slot}";
+  # what the VMs may not reach through the host: private networks (the LAN, WireGuard
+  # networks, tailnets), link-local addresses, multicast, and the other VMs
+  privateRanges = [
+    "10.0.0.0/8"
+    "100.64.0.0/10"
+    "169.254.0.0/16"
+    "172.16.0.0/12"
+    "192.168.0.0/16"
+    "224.0.0.0/4"
+  ];
+
+  vm =
+    (inputs.nixpkgs.lib.nixosSystem {
+      specialArgs = { inherit inputs self; };
+      modules = [
+        inputs.microvm.nixosModules.microvm
+        ./guest.nix
+        {
+          nixpkgs.hostPlatform = pkgs.stdenv.hostPlatform.system;
+          microvm = {
+            vcpu = cfg.vcpus;
+            mem = cfg.memoryMiB;
+            # QEMU drops root once it has opened the tap device, KVM and the disks
+            inherit user;
+            # The worker sets TAP to its slot's tap device, which it creates first
+            extraArgsScript = "${pkgs.writeShellScript "ci-microvm-network-args" ''
+              echo "-netdev tap,id=net0,ifname=$TAP,script=no,downscript=no,vhost=${
+                if cfg.vhostNet then "on" else "off"
+              } -device virtio-net-device,netdev=net0,mac=02:00:00:00:00:01"
+            ''}";
+            # relative to the slot's state directory, which the worker runs the VM from
+            volumes = [
+              {
+                image = "data.img";
+                label = "ci-data";
+                # the guest mounts it itself, with discard so freed space goes back to the
+                # sparse image
+                mountPoint = null;
+                size = cfg.dataDiskGiB * 1024;
+              }
+              {
+                image = "input.img";
+                serial = "ci-input";
+                readOnly = true;
+                autoCreate = false;
+                mountPoint = null;
+                size = 1;
+              }
+              {
+                image = "status.img";
+                serial = "ci-status";
+                autoCreate = false;
+                mountPoint = null;
+                size = 1;
+              }
+            ];
+          };
+        }
+      ];
+    }).config.microvm.declaredRunner;
+
+  worker =
+    { slot, cpus }:
+    pkgs.writeShellApplication {
+      name = "ci-microvm-worker-${toString slot}";
+      runtimeInputs = with pkgs; [
+        coreutils
+        curl
+        forgejo-runner
+        gnused
+        gnutar
+        iproute2
+        jq
+      ];
+      runtimeEnv = {
+        URL = cfg.url;
+        RUNNER_NAME = "${cfg.name}-${toString slot}";
+        LABELS = lib.concatStringsSep "," cfg.labels;
+        REGISTRATION_TOKEN = cfg.registrationTokenFile;
+        API_TOKEN = cfg.apiTokenFile;
+        STATE = "/var/lib/${cfg.stateDirectory}/${toString slot}";
+        CLAIMS = claims;
+        RUNNER = vm;
+        TAP = tap slot;
+        HOST_ADDRESS = "${hostAddress slot}/30";
+        GUEST_ADDRESS = "${guestAddress slot}/30";
+        GATEWAY = hostAddress slot;
+        JOB_TIMEOUT = cfg.jobTimeout;
+        CPUS = cpus;
+        CHECK_IDLE = lib.boolToString cfg.idleCores.enable;
+        MAX_BUSY = cfg.idleCores.maxBusy;
+        SAMPLE = cfg.idleCores.sampleSeconds;
+        WAIT_WHILE = if cfg.waitWhile == null then "" else cfg.waitWhile;
+        INTERVAL = cfg.pollInterval;
+        WORKERS = lib.length cfg.slots;
+      };
+      text = builtins.readFile ./worker.sh;
+    };
+
+  # Run by the NixOS firewall when the host has it, or by a service of their own otherwise
+  firewallStart = ''
+    for cmd in iptables ip6tables; do
+      # The VMs may not reach the host itself
+      $cmd -w -C INPUT -i ci-tap+ -j DROP 2>/dev/null || $cmd -w -I INPUT -i ci-tap+ -j DROP
+      $cmd -w -N ci-microvm-fwd 2>/dev/null || $cmd -w -F ci-microvm-fwd
+      $cmd -w -C FORWARD -j ci-microvm-fwd 2>/dev/null || $cmd -w -I FORWARD -j ci-microvm-fwd
+    done
+
+    # They may reach the internet, but no private addresses
+    iptables -w -A ci-microvm-fwd -o ci-tap+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    iptables -w -A ci-microvm-fwd -o ci-tap+ -j DROP
+    ${lib.concatMapStrings (range: ''
+      iptables -w -A ci-microvm-fwd -i ci-tap+ -d ${range} -j DROP
+    '') privateRanges}
+    iptables -w -A ci-microvm-fwd -i ci-tap+ -j ACCEPT
+
+    # They have no IPv6 to forward
+    ip6tables -w -A ci-microvm-fwd -i ci-tap+ -j DROP
+    ip6tables -w -A ci-microvm-fwd -o ci-tap+ -j DROP
+
+    iptables -w -t nat -N ci-microvm-nat 2>/dev/null || iptables -w -t nat -F ci-microvm-nat
+    iptables -w -t nat -C POSTROUTING -j ci-microvm-nat 2>/dev/null || iptables -w -t nat -A POSTROUTING -j ci-microvm-nat
+    iptables -w -t nat -A ci-microvm-nat -s ${subnet} ! -d ${subnet} -j MASQUERADE
+  '';
+  firewallStop = ''
+    for cmd in iptables ip6tables; do
+      $cmd -w -D INPUT -i ci-tap+ -j DROP 2>/dev/null || true
+      $cmd -w -D FORWARD -j ci-microvm-fwd 2>/dev/null || true
+      $cmd -w -F ci-microvm-fwd 2>/dev/null || true
+      $cmd -w -X ci-microvm-fwd 2>/dev/null || true
+    done
+    iptables -w -t nat -D POSTROUTING -j ci-microvm-nat 2>/dev/null || true
+    iptables -w -t nat -F ci-microvm-nat 2>/dev/null || true
+    iptables -w -t nat -X ci-microvm-nat 2>/dev/null || true
+  '';
+  firewallService = !config.networking.firewall.enable;
+in
+{
+  options.trev.ciMicrovm = {
+    enable = mkEnableOption "Forgejo CI jobs in per-job microVMs";
+
+    name = mkOption {
+      type = types.str;
+      default = config.networking.hostName;
+      description = "Name of the runners the VMs register, followed by their slot's number.";
+    };
+
+    url = mkOption {
+      type = types.str;
+      default = "https://trev.zip/";
+      description = "Forgejo instance the runners take jobs from.";
+    };
+
+    labels = mkOption {
+      type = types.listOf types.str;
+      default = (import (self + /lib/forgejo-runner/labels.nix) { inherit lib; }).forgejo;
+      description = "Runner labels, in the registration form `name:docker://image`.";
+    };
+
+    registrationTokenFile = mkOption {
+      type = types.str;
+      description = "File with a `TOKEN=` line holding an instance-wide runner registration token.";
+    };
+
+    apiTokenFile = mkOption {
+      type = types.str;
+      description = "File with a `TOKEN=` line holding a `read:admin` token, to list waiting jobs.";
+    };
+
+    slots = mkOption {
+      type = types.listOf types.str;
+      description = "One cpuset list per worker, which runs one VM at a time on those CPUs.";
+    };
+
+    slicePrefix = mkOption {
+      type = types.str;
+      default = "ci-";
+      description = "Prefix of the slot slices, followed by their number.";
+    };
+
+    slotMemory = mkOption {
+      type = types.str;
+      default = "8G";
+      description = "Memory cap of each slot, which its VM's memory and QEMU have to fit in.";
+    };
+
+    vcpus = mkOption {
+      type = types.ints.positive;
+      default = 4;
+      description = "Virtual CPUs of each VM; the CPUs in its slot.";
+    };
+
+    memoryMiB = mkOption {
+      type = types.ints.positive;
+      default = 7 * 1024;
+      description = "Memory of each VM, leaving room for QEMU in the slot's cap.";
+    };
+
+    dataDiskGiB = mkOption {
+      type = types.ints.positive;
+      default = 48;
+      description = ''
+        Size of each slot's sparse data disk, which keeps podman's images and the actions
+        caches between jobs. The guest removes all images once it's 75% full.
+      '';
+    };
+
+    vhostNet = mkOption {
+      type = types.bool;
+      default = true;
+      description = "Whether the VMs' network goes through /dev/vhost-net, which needs it on the host.";
+    };
+
+    stateDirectory = mkOption {
+      type = types.str;
+      default = "ci-microvm";
+      description = "Directory under /var/lib with each slot's disks and unused registration.";
+    };
+
+    pollInterval = mkOption {
+      type = types.ints.positive;
+      default = 10;
+      description = "Seconds a worker waits after finding no job it can take.";
+    };
+
+    jobTimeout = mkOption {
+      type = types.str;
+      default = "4h";
+      description = "How long a VM may run, longer than the runner's own 3 hour job timeout.";
+    };
+
+    idleCores = {
+      enable = mkEnableOption "only starting jobs while the host leaves a slot's cores idle";
+
+      maxBusy = mkOption {
+        type = types.ints.between 0 100;
+        default = 25;
+        description = "Percent of the slot's cores the host may use for a worker to start a job.";
+      };
+
+      sampleSeconds = mkOption {
+        type = types.ints.positive;
+        default = 5;
+        description = "How long a worker samples its cores' use before starting a job.";
+      };
+    };
+
+    waitWhile = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = "Command that workers run before taking a job, starting none while it succeeds.";
+    };
+  };
+
+  config = mkIf cfg.enable {
+    users = {
+      users.${user} = {
+        isSystemUser = true;
+        group = user;
+      };
+      groups.${user} = { };
+    };
+
+    # Slots nest under a parent slice when their prefix names one, such as ci- in ci.slice
+    systemd.slices = lib.listToAttrs (
+      map (
+        { slot, cpus }:
+        lib.nameValuePair (slice slot) {
+          sliceConfig = {
+            AllowedCPUs = cpus;
+            MemoryMax = cfg.slotMemory;
+            MemorySwapMax = 0;
+          };
+        }
+      ) slots
+    );
+
+    # the workers claim jobs here, so two of them don't start a VM for the same one
+    systemd.tmpfiles.rules = [ "d ${claims} 0700 root root 1d" ];
+
+    systemd.services =
+      lib.listToAttrs (
+        map (
+          { slot, cpus }:
+          lib.nameValuePair (unit slot) {
+            description = "CI microVM worker ${toString slot}";
+            wantedBy = [ "multi-user.target" ];
+            wants = [ "network-online.target" ];
+            requires = lib.optional firewallService "ci-microvm-firewall.service";
+            after = [
+              "network-online.target"
+              (if firewallService then "ci-microvm-firewall.service" else "firewall.service")
+            ];
+            environment.SLOT = toString slot;
+            serviceConfig = {
+              Slice = "${slice slot}.slice";
+              ExecStart = lib.getExe (worker {
+                inherit slot cpus;
+              });
+              StateDirectory = "${cfg.stateDirectory}/${toString slot}";
+              StateDirectoryMode = "0700";
+              Restart = "always";
+              RestartSec = 10;
+              # Only the worker gets SIGTERM, and shuts its VM down so the guest's runner can
+              # cancel its job; systemd kills what's left once TimeoutStopSec is up
+              KillMode = "mixed";
+              TimeoutStopSec = 150;
+            };
+          }
+        ) slots
+      )
+      // lib.optionalAttrs firewallService {
+        ci-microvm-firewall = {
+          description = "Firewall rules for the CI microVMs";
+          wantedBy = [ "multi-user.target" ];
+          path = [ config.networking.firewall.package ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+          };
+          script = firewallStart;
+          preStop = firewallStop;
+        };
+      };
+
+    networking = {
+      networkmanager.unmanaged = mkIf config.networking.networkmanager.enable [
+        "interface-name:ci-tap*"
+      ];
+      firewall = mkIf (!firewallService) {
+        extraCommands = firewallStart;
+        extraStopCommands = firewallStop;
+      };
+    };
+    boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = true;
+  };
+}

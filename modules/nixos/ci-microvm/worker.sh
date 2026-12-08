@@ -1,10 +1,10 @@
 # shellcheck shell=bash
-# Runs Forgejo CI jobs one at a time on this worker's cores, each in a fresh VM, but only
-# starts one while the desktop leaves those cores idle, and while no suspend is coming.
+# Runs Forgejo CI jobs one at a time on this worker's cores, each in a fresh VM.
 # URL, RUNNER_NAME, LABELS (registration form), REGISTRATION_TOKEN and API_TOKEN (secret
 # files), STATE (the slot's state directory), CLAIMS (directory shared by the workers),
 # RUNNER (the VM's runner), TAP, HOST_ADDRESS, GUEST_ADDRESS, GATEWAY, JOB_TIMEOUT, CPUS
-# (cpuset list), MAX_BUSY (percent), SAMPLE (seconds), IDLE_FILE, IDLE_USER, INTERVAL and
+# (cpuset list), CHECK_IDLE (true to only start jobs while the host leaves the cores idle),
+# MAX_BUSY (percent), SAMPLE (seconds), WAIT_WHILE (a command, or empty), INTERVAL and
 # WORKERS are set by the Nix wrapper, and SLOT by the unit.
 
 # writeShellApplication sets errexit, but command substitutions drop it without this.
@@ -40,9 +40,10 @@ jiffies() {
   echo "$busy $total"
 }
 
-# succeeds when the desktop used at most MAX_BUSY percent of this worker's cores while
-# sampling; between jobs nothing of ours runs on them, so all of that use is the desktop's
+# succeeds when the host used at most MAX_BUSY percent of this worker's cores while
+# sampling; between jobs nothing of ours runs on them, so all of that use is the host's
 cores_idle() {
+  $CHECK_IDLE || return 0
   local busy1 total1 busy2 total2
   read -r busy1 total1 < <(jiffies)
   sleep "$SAMPLE"
@@ -51,10 +52,9 @@ cores_idle() {
   (((busy2 - busy1) * 100 <= MAX_BUSY * (total2 - total1)))
 }
 
-# hypridle suspends 25 minutes after it marks the user idle; without it nothing suspends
-suspend_coming() {
-  pgrep -x -u "$IDLE_USER" hypridle >/dev/null &&
-    test -e "/run/user/$(id -u "$IDLE_USER")/$IDLE_FILE"
+# succeeds while the host asks for no new jobs, such as before a suspend
+held() {
+  [[ -n $WAIT_WHILE ]] && "$WAIT_WHILE"
 }
 
 # Prints the handle of the oldest waiting job that this runner can take and that no other
@@ -164,7 +164,7 @@ sleep $(((SLOT - 1) * INTERVAL / WORKERS))
 
 failures=0
 while ! $stopping; do
-  if suspend_coming || ! cores_idle || ! handle=$(claim_job); then
+  if held || ! cores_idle || ! handle=$(claim_job); then
     sleep "$INTERVAL" &
     wait $! || true
     continue

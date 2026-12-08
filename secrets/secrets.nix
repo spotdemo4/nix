@@ -27,6 +27,8 @@ builtins.mapAttrs (_: secret: secret // { publicKeys = recipients secret.publicK
     keys.bench
     keys.mini
   ];
+  # a read:admin token, which lists the jobs waiting for a runner (modules/nixos/ci-microvm)
+  "forgejo-runner-api.age".publicKeys = keys.local ++ [ keys.build ];
   "github-runner.age".publicKeys = keys.local ++ [ keys.build ];
   "quanta-runner.age".publicKeys = keys.local ++ [ keys.build ];
   "spindle-key.age".publicKeys = keys.local ++ [ keys.build ];
@@ -102,9 +104,6 @@ builtins.mapAttrs (_: secret: secret // { publicKeys = recipients secret.publicK
     keys.build
     keys.dev
   ];
-
-  # desktop CI's Forgejo token, which lists the jobs waiting for a runner
-  "desktop-ci-api.age".publicKeys = keys.local;
 
   # development machines
   "android-keystore.age".publicKeys = keys.local ++ [ keys.devTrev ];

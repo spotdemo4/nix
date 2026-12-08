@@ -242,6 +242,7 @@
               nur.modules.nixos.default
               trevpkgs.nixosModules.overlay
               ./modules/nixos/agenix
+              ./modules/nixos/ci-microvm
               ./modules/nixos/journald-upload
               ./modules/nixos/nix
               ./modules/nixos/nscd
