@@ -1,9 +1,12 @@
 # Runs Forgejo CI jobs on the Mac mini.
 #
-# - macOS jobs run directly on the host (forgejo-runner's `host` backend) as a hidden
-#   `forgejo-runner` user. They aren't isolated from each other or from the host, like the
-#   privileged job containers on the Linux runners. The user is a trusted Nix user, so jobs
-#   are root-equivalent, as they are in those containers.
+# - macOS jobs run directly on the host (forgejo-runner's `host` backend) as a `runner` user.
+#   They aren't isolated from each other or from the host, like the privileged job containers
+#   on the Linux runners. The user is a trusted Nix user, so jobs are root-equivalent, as they
+#   are in those containers.
+# - The runner runs as a launch agent in `runner`'s desktop session, which macOS logs in at
+#   boot, rather than as a daemon: Safari, and so safaridriver, only work in a logged-in GUI
+#   session, as on GitHub's macOS runners. Auto-login needs FileVault off.
 # - arm64 Linux jobs run in podman containers inside a NixOS VM on Apple's
 #   Virtualization.framework (./linux-vm.nix), which registers as its own runner.
 # - Both register instance-wide with the same token as the build host.
@@ -18,9 +21,17 @@
 }:
 let
   url = "https://trev.zip/";
-  user = "forgejo-runner";
+  user = "runner";
+  # The first UID of a regular (desktop) account after the primary user's 501
+  uid = 502;
+  home = "/Users/${user}";
+  # Kept from the hidden `forgejo-runner` user the runner used to run as, with its registration
   stateDir = "/var/lib/forgejo-runner";
   runnerLog = "${stateDir}/runner.log";
+  runnerLabel = "${config.launchd.labelPrefix}.forgejo-runner";
+  # Only `runner` loads it, from its own LaunchAgents rather than /Library/LaunchAgents, which
+  # every user's session would load
+  runnerAgent = "${home}/Library/LaunchAgents/${runnerLabel}.plist";
 
   # Bump with each macOS major upgrade; the files host's ci-bridge runs macos-26 on Blacksmith
   labels = [
@@ -72,13 +83,78 @@ let
     text = builtins.readFile (self + /lib/forgejo-runner/register.sh);
   };
 
+  runnerScript = pkgs.writeShellScript "forgejo-runner-agent" ''
+    ${lib.getExe register}
+    # Safari's WebDriver support is off by default, per user, and turning it on needs root.
+    # safaridriver creates its files as the user that ran sudo.
+    /usr/bin/sudo -n /usr/bin/safaridriver --enable ||
+      echo "warning: could not enable Safari's WebDriver support" >&2
+    exec ${lib.getExe pkgs.forgejo-runner} daemon --config ${runnerConfig}
+  '';
+
+  runnerPlist = pkgs.writeText "${runnerLabel}.plist" (
+    lib.generators.toPlist { escape = true; } {
+      Label = runnerLabel;
+      # /nix is its own volume, which may not be mounted yet when macOS logs `runner` in
+      ProgramArguments = [
+        "/bin/sh"
+        "-c"
+        "/bin/wait4path /nix/store && exec ${runnerScript}"
+      ];
+      EnvironmentVariables = {
+        HOME = home;
+        PATH = lib.concatStringsSep ":" [
+          (lib.makeBinPath hostPackages)
+          "/nix/var/nix/profiles/default/bin"
+          "/run/current-system/sw/bin"
+          "/usr/local/bin"
+          "/usr/bin"
+          "/bin"
+          "/usr/sbin"
+          "/sbin"
+        ];
+      };
+      # not in SSH or background sessions of the user
+      LimitLoadToSessionType = "Aqua";
+      # without the resource limits and throttling of background agents
+      ProcessType = "Interactive";
+      WorkingDirectory = stateDir;
+      RunAtLoad = true;
+      KeepAlive = true;
+      # also covers waiting for agenix on first boot, before the runner is registered
+      ThrottleInterval = 30;
+      # leave the runner time to cancel its jobs
+      ExitTimeOut = 120;
+      StandardOutPath = runnerLog;
+      StandardErrorPath = runnerLog;
+    }
+  );
+
+  # Writes the password in /etc/kcpassword's format, which loginwindow logs the auto-login
+  # user in with: XORed with a fixed key and null-padded to a multiple of 12 bytes, with at
+  # least one null.
+  kcpassword = pkgs.writeShellScript "kcpassword" ''
+    key=(125 137 82 35 210 188 221 234 163 185 31)
+    password=$1
+    length=$(( (''${#password} / 12 + 1) * 12 ))
+    for (( i = 0; i < length; i++ )); do
+      byte=0
+      if (( i < ''${#password} )); then
+        printf -v byte '%d' "\"''${password:i:1}"
+      fi
+      printf -v octal '%03o' $(( byte ^ key[i % 11] ))
+      printf "\\$octal"
+    done
+  '';
+
   # Whether no CI jobs are running, for updates to wait for
   idleCheck = pkgs.writeShellApplication {
     name = "ci-idle";
     runtimeInputs = [ pkgs.openssh ];
     text = ''
-      # macOS jobs run as children of the runner daemon
-      pid=$(/bin/launchctl print system/${config.launchd.labelPrefix}.forgejo-runner |
+      # macOS jobs run as children of the runner, in runner's session. There's no runner to
+      # print while runner is logged out.
+      pid=$({ /bin/launchctl print gui/${toString uid}/${runnerLabel} 2>/dev/null || true; } |
         /usr/bin/awk '$1 == "pid" { print $3; exit }')
       if [[ -n $pid ]] && /usr/bin/pgrep -P "$pid" >/dev/null; then
         exit 1
@@ -121,20 +197,27 @@ in
     check = [ (lib.getExe idleCheck) ];
   };
 
+  # A regular account in staff, as GitHub's macOS runners' is, but not an admin
   users = {
     knownUsers = [ user ];
-    knownGroups = [ user ];
-    groups.${user}.gid = 450;
     users.${user} = {
-      uid = 450;
-      gid = 450;
-      home = stateDir;
+      inherit uid home;
+      gid = 20;
       createHome = true;
       shell = "/bin/bash";
-      isHidden = true;
       description = "Forgejo runner";
     };
   };
+
+  # Logs runner in at boot, with the password in /etc/kcpassword (see postActivation)
+  system.defaults.loginwindow.autoLoginUser = user;
+
+  # The Safari interop lanes of llc/TrevRPC trust each run's CA in the System keychain, and
+  # delete it afterwards, through `sudo -n security`; the runner enables Safari's WebDriver
+  # support when it starts
+  security.sudo.extraConfig = ''
+    ${user} ALL = (root) NOPASSWD: /usr/bin/security add-trusted-cert *, /usr/bin/security delete-certificate *, /usr/bin/safaridriver --enable
+  '';
 
   # Lets jobs pass the flake's substituters and keys to the daemon, and niks3 push with a
   # post-build hook
@@ -144,7 +227,7 @@ in
     forgejo-runner = {
       file = self + /secrets/forgejo-runner.age;
       owner = user;
-      group = user;
+      group = "staff";
     };
     # A copy outside /run/agenix, whose generation symlinks wouldn't resolve in the VM
     forgejo-runner-vm = {
@@ -154,10 +237,10 @@ in
     };
   };
 
-  # rotate the daemons' logs at 10 MB, keeping 3
+  # rotate the runner's and the VM's logs at 10 MB, keeping 3
   environment.etc."newsyslog.d/ci.conf".text = ''
     # logfilename        [owner:group]  mode count size when flags
-    ${runnerLog}  ${user}:${user}  640  3     10240 *    NJ
+    ${runnerLog}  ${user}:staff  640  3     10240 *    NJ
     /var/log/linux-vm.log  root:wheel  640  3     10240 *    NJ
   '';
 
@@ -165,41 +248,65 @@ in
     mkdir -p ${vmDir}
   '';
 
-  launchd.daemons = {
-    forgejo-runner = {
-      script = ''
-        ${lib.getExe register}
-        exec ${lib.getExe pkgs.forgejo-runner} daemon --config ${runnerConfig}
-      '';
-      environment = {
-        HOME = stateDir;
-        PATH = lib.concatStringsSep ":" [
-          (lib.makeBinPath hostPackages)
-          "/nix/var/nix/profiles/default/bin"
-          "/run/current-system/sw/bin"
-          "/usr/local/bin"
-          "/usr/bin"
-          "/bin"
-          "/usr/sbin"
-          "/sbin"
-        ];
-      };
-      serviceConfig = {
-        UserName = user;
-        GroupName = user;
-        WorkingDirectory = stateDir;
-        RunAtLoad = true;
-        KeepAlive = true;
-        # also covers waiting for agenix on first boot, before the runner is registered
-        ThrottleInterval = 30;
-        # leave the runner time to cancel its jobs
-        ExitTimeOut = 120;
-        # launchd opens it as the runner user, who can't write to /var/log
-        StandardOutPath = runnerLog;
-        StandardErrorPath = runnerLog;
-      };
-    };
+  # nix-darwin only installs launch agents for the primary user, or in /Library/LaunchAgents for
+  # every user, so runner's is installed, and restarted when it changes, here
+  system.activationScripts.postActivation.text = ''
+    echo "setting up the Forgejo runner..." >&2
 
+    # owned by the hidden forgejo-runner user the runner used to run as
+    mkdir -p ${stateDir}
+    if [[ $(/usr/bin/stat -f %u ${stateDir}) != ${toString uid} ]]; then
+      chown -R ${toString uid}:staff ${stateDir}
+    fi
+
+    # Auto-login needs the account's password in /etc/kcpassword, so runner gets a random one
+    # that's kept nowhere else
+    if [[ ! -s /etc/kcpassword ]]; then
+      echo "setting a password for ${user} to log in with at boot..." >&2
+      password=$(/usr/bin/openssl rand -hex 16)
+      /usr/bin/dscl . -passwd /Users/${user} "$password"
+      (umask 077 && ${kcpassword} "$password" >/etc/kcpassword)
+      unset password
+    fi
+
+    # Skips the Setup Assistant screens of a first login, which would wait for someone to click
+    # through them; the last-seen versions skip the ones after a macOS update
+    for screen in Accessibility ActivationLock AppearanceSetup ApplePaySetup AvatarSetup \
+      CloudSetup iCloudLoginForStorageServices Intelligence LockdownMode Privacy ScreenTime \
+      SiriSetup SyncSetup SyncSetup2 TermsOfAddress TouchIDSetup TrueTonePrivacy WalletSetup; do
+      /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
+        "DidSee$screen" -bool true
+    done
+    /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
+      SkipFirstLoginOptimization -bool true
+    /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
+      LastSeenCloudProductVersion "$(/usr/bin/sw_vers -productVersion)"
+    /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
+      LastSeenBuddyBuildVersion "$(/usr/bin/sw_vers -buildVersion)"
+
+    /usr/bin/install -d -o ${user} -g staff ${home}/Library/LaunchAgents
+    if ! /usr/bin/cmp -s ${runnerPlist} ${runnerAgent}; then
+      echo "installing the runner's launch agent..." >&2
+      # root's, so jobs can't change how the runner starts
+      /usr/bin/install -m 0644 -o root -g wheel ${runnerPlist} ${runnerAgent}
+      # While runner is logged out, the agent starts when it logs in
+      if /bin/launchctl print gui/${toString uid} &>/dev/null; then
+        /bin/launchctl bootout gui/${toString uid}/${runnerLabel} 2>/dev/null || true
+        # bootout can return before launchd lets the label be bootstrapped again
+        for attempt in 1 2 3 4 5; do
+          if /bin/launchctl bootstrap gui/${toString uid} ${runnerAgent}; then
+            break
+          elif [[ $attempt == 5 ]]; then
+            echo "warning: could not start the runner's launch agent" >&2
+          else
+            sleep 2
+          fi
+        done
+      fi
+    fi
+  '';
+
+  launchd.daemons = {
     linux-vm = {
       command = lib.getExe vm;
       serviceConfig = {
