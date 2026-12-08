@@ -67,6 +67,8 @@ in
 {
   imports = [
     "${modulesPath}/virtualisation/vz-vm.nix"
+    # the Nix features and nixpkgs pins of the other NixOS hosts
+    (self + /modules/nixos/nix)
   ];
 
   virtualisation = {
@@ -111,6 +113,12 @@ in
       };
     };
   };
+
+  # merged with modules/nixos/nix's, as on the other NixOS hosts
+  nix.settings.experimental-features = [
+    "nix-command"
+    "flakes"
+  ];
 
   systemd.tmpfiles.rules = [
     "d ${stateDir} 0700 root root -"

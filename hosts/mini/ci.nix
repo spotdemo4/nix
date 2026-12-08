@@ -190,7 +190,7 @@ let
   vmDir = "/var/lib/linux-vm";
   vm =
     (inputs.nixpkgs.lib.nixosSystem {
-      specialArgs = { inherit self; };
+      specialArgs = { inherit inputs self; };
       modules = [
         ./linux-vm.nix
         {
