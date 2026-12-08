@@ -27,7 +27,7 @@ in
 {
   options.trev.containers.tautulli = {
     enable = mkEnableOption "Tautulli container";
-    image = mkImageOption "lscr.io/linuxserver/tautulli:latest@sha256:aad25773db17a9e6d8866278995db03f1d6616774e43c23160ca1ec5e60b9a58";
+    image = mkImageOption "lscr.io/linuxserver/tautulli:latest@sha256:c2c7a09e9254840fb7c95137c9fea1d258a4e67a8240cc24590738b50d47f0a4";
     uid = mkOption {
       type = types.int;
       default = 1000;
