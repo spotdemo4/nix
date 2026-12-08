@@ -25,7 +25,7 @@ in
   options.trev.containers.pr-tracker = {
     enable = mkEnableOption "pr-tracker server container";
 
-    image = mkImageOption "trev.zip/llc/pr-tracker/server:0.2.5@sha256:3e04cb84e48a861d7cb081cf444e4a63ec912a8d35fda306c09101785287cc8e";
+    image = mkImageOption "trev.zip/llc/pr-tracker/server:1.0.0@sha256:bfaadde7ec4c53ac26c70300a382039e909601f5f568395c45d8a43821c10bb2";
 
     domain = mkOption {
       type = types.str;
