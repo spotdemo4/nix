@@ -21,7 +21,7 @@ in
   options.trev.containers.solid-toast = {
     enable = mkEnableOption "solid-toast example container";
 
-    image = mkImageOption "trev.zip/llc/solid-toast/example:1.2.16@sha256:9fed9014b6edf2771b1313bf4900de508faf888fa649239f634be9b4fff8de4d";
+    image = mkImageOption "trev.zip/llc/solid-toast/example:1.2.17@sha256:b6d15d8bdab4d4a727251816eabf30a3b2d7e8b4f3644f06fbad5e1f8632127e";
 
     domain = mkOption {
       type = types.str;
