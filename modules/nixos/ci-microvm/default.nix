@@ -42,6 +42,7 @@ let
   hostAddress = slot: "10.233.${toString slot}.1";
   guestAddress = slot: "10.233.${toString slot}.2";
   tap = slot: "ci-tap${toString slot}";
+  dataDiskMiB = cfg.dataDiskGiB * 1024;
   # what the VMs may not reach through the host: private networks (the LAN, WireGuard
   # networks, tailnets), link-local addresses, multicast, and the other VMs
   privateRanges = [
@@ -55,7 +56,10 @@ let
 
   vm =
     (inputs.nixpkgs.lib.nixosSystem {
-      specialArgs = { inherit inputs self; };
+      specialArgs = {
+        inherit inputs self;
+        inherit (cfg) minFreeGiB;
+      };
       modules = [
         inputs.microvm.nixosModules.microvm
         ./guest.nix
@@ -80,7 +84,7 @@ let
                 # the guest mounts it itself, with discard so freed space goes back to the
                 # sparse image
                 mountPoint = null;
-                size = cfg.dataDiskGiB * 1024;
+                size = dataDiskMiB;
               }
               {
                 image = "input.img";
@@ -123,6 +127,7 @@ let
         REGISTRATION_TOKEN = cfg.registrationTokenFile;
         API_TOKEN = cfg.apiTokenFile;
         STATE = "/var/lib/${cfg.stateDirectory}/${toString slot}";
+        DATA_DISK_MIB = dataDiskMiB;
         CLAIMS = claims;
         RUNNER = vm;
         TAP = tap slot;
@@ -259,8 +264,19 @@ in
       type = types.ints.positive;
       default = 48;
       description = ''
-        Size of each slot's sparse data disk, which keeps podman's images and the actions
-        caches between jobs. The guest removes all images once it's 75% full.
+        Size of each slot's sparse data disk, which holds each job's container (and with it
+        the job's /nix store), and keeps podman's images and the actions caches between
+        jobs. Raising it grows the slots' existing disks; lowering it doesn't shrink them.
+      '';
+    };
+
+    minFreeGiB = mkOption {
+      type = types.ints.positive;
+      default = 32;
+      description = ''
+        Free space on the data disk that each job starts with. Before a job, the guest
+        removes all images when the disk has less, and then the actions caches if that
+        wasn't enough.
       '';
     };
 
@@ -316,6 +332,10 @@ in
       {
         assertion = cfg.idleCores.enable -> !lib.elem null cfg.slots;
         message = "trev.ciMicrovm.idleCores needs every slot to have cores of its own";
+      }
+      {
+        assertion = cfg.minFreeGiB < cfg.dataDiskGiB;
+        message = "trev.ciMicrovm.minFreeGiB needs to be less than dataDiskGiB";
       }
     ];
 

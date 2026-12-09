@@ -1,12 +1,12 @@
 # shellcheck shell=bash
 # Runs Forgejo CI jobs one at a time on this worker's cores, each in a fresh VM.
 # URL, RUNNER_NAME, LABELS (registration form), REGISTRATION_TOKEN and API_TOKEN (secret
-# files), STATE (the slot's state directory), CLAIMS (directory shared by the workers),
-# RUNNER (the VM's runner), TAP, HOST_ADDRESS, GUEST_ADDRESS, GATEWAY, JOB_TIMEOUT, CPUS
-# (cpuset list), CHECK_IDLE (true to only start jobs while the host leaves the cores idle),
-# MAX_BUSY (percent), SAMPLE (seconds), WAIT_WHILE (a command, or empty), LAUNCHER (a
-# command prefix for the VM, or empty), INTERVAL and WORKERS are set by the Nix wrapper,
-# and SLOT by the unit.
+# files), STATE (the slot's state directory), DATA_DISK_MIB (the data disk's size), CLAIMS
+# (directory shared by the workers), RUNNER (the VM's runner), TAP, HOST_ADDRESS,
+# GUEST_ADDRESS, GATEWAY, JOB_TIMEOUT, CPUS (cpuset list), CHECK_IDLE (true to only start
+# jobs while the host leaves the cores idle), MAX_BUSY (percent), SAMPLE (seconds),
+# WAIT_WHILE (a command, or empty), LAUNCHER (a command prefix for the VM, or empty),
+# INTERVAL and WORKERS are set by the Nix wrapper, and SLOT by the unit.
 
 # writeShellApplication sets errexit, but command substitutions drop it without this.
 shopt -s inherit_errexit
@@ -149,6 +149,9 @@ run_vm() {
   # zeroed, so a guest that never reports leaves it empty
   rm -f "$STATE/status.img"
   truncate -s 4096 "$STATE/status.img"
+  # microvm-run only creates the data disk when it's missing, so one made before its size
+  # went up grows here, and the guest grows its filesystem to match. Never shrinks it.
+  truncate --no-create -s ">${DATA_DISK_MIB}M" "$STATE/data.img"
 
   setup_tap
   read -ra launcher <<<"$LAUNCHER"

@@ -7,16 +7,22 @@
 # its build users are its own too, and the host's nix-daemon can't kill its builds.
 #
 # The worker runs the VM from the slot's state directory, where its disks live:
-# - data.img: mounted at /var/lib/ci.
+# - data.img: mounted at /var/lib/ci. The guest grows its filesystem to fill the image, which
+#   the worker grows when the slot's data disk size goes up.
 # - input.img, read-only: a tar archive with the runner's one-job registration
 #   (runner.json), the handle of the job to take, and the VM's address and gateway.
 # - status.img: the guest writes `started` there once its runner may have used its
 #   registration, then `exit N` with the exit status of `forgejo-runner one-job`.
+#
+# The worker's options also set minFreeGiB: the free space on the data disk that each job
+# starts with.
 {
   lib,
   pkgs,
   config,
   self,
+  utils,
+  minFreeGiB,
   ...
 }:
 let
@@ -62,6 +68,7 @@ let
       INPUT = input;
       DATA = data;
       STATUS_DISK = "/dev/disk/by-id/virtio-ci-status";
+      MIN_FREE_GIB = minFreeGiB;
     };
     text = builtins.readFile ./job.sh;
   };
@@ -72,6 +79,7 @@ in
   fileSystems.${data} = {
     device = "/dev/disk/by-label/ci-data";
     fsType = "ext4";
+    autoResize = true;
     options = [
       "discard"
       "noatime"
@@ -170,6 +178,8 @@ in
         "ci-network.service"
         "podman.socket"
         statusDevice
+        # so the job sees the data disk's full size
+        "systemd-growfs@${utils.escapeSystemdPath data}.service"
       ];
       unitConfig = {
         RequiresMountsFor = [ data ];

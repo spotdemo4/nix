@@ -68,5 +68,8 @@ in
     slotMemory = forgejoMemory;
     # The "system-" prefix nests the slices under system.slice, so its IO caps still apply
     slicePrefix = "system-runner-forgejo-";
+    # Sparse, and each keeps at most dataDiskGiB - minFreeGiB between jobs: 4 x 32 GiB of
+    # the LXC's ~190 GB free
+    dataDiskGiB = 64;
   };
 }

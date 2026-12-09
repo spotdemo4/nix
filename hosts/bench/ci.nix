@@ -51,5 +51,8 @@ in
     vcpus = coresPerJob * 2;
     # The VMs' 3 x 8 GB leave the rest of the host's 28 GB to everything else
     waitWhile = lib.getExe benchmarkWaiting;
+    # Sparse, and each keeps at most dataDiskGiB - minFreeGiB between jobs: 3 x 64 GiB of
+    # the host's ~330 GB free
+    dataDiskGiB = 96;
   };
 }
