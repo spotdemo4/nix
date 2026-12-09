@@ -19,7 +19,7 @@ in
 {
   options.trev.containers.portainer-agent = {
     enable = mkEnableOption "the Portainer Agent container";
-    image = mkImageOption "docker.io/portainer/agent:3.1.0@sha256:225eb907e9758751278677ab3e9c0ac54d0e8995524b325aae193dd44fb6c328";
+    image = mkImageOption "docker.io/portainer/agent:3.2.0@sha256:8ac0fe2c450afccae8e4d61faaf3fd2709b5dd89b1ceb1346c8228eba9239fdf";
 
     podmanSocket = mkOption {
       type = types.str;

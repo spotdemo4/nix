@@ -24,7 +24,7 @@ in
   options.trev.containers.stack = {
     enable = mkEnableOption "TrevStack server container";
 
-    image = mkImageOption "trev.zip/template/stack/server:3.4.4@sha256:9a8516dccef261fd737cb9cbd171ba1311312d11dabc46f26fd7ae4cfee7c52e";
+    image = mkImageOption "trev.zip/template/stack/server:3.4.5@sha256:b5982adda26f75ae9763434dd7edc67f4105f94c9c75547690ebce9e75391419";
 
     domain = mkOption {
       type = types.str;
