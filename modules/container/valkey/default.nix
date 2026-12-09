@@ -37,7 +37,7 @@ in
             options = {
               enable = mkEnableOption "the ${name} Valkey container";
 
-              image = mkImageOption "docker.io/valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66";
+              image = mkImageOption "docker.io/valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a";
               publishPorts = publishPorts;
               networks = networks;
               args = args;
