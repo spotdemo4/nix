@@ -14,9 +14,7 @@ in
     (self + /modules/container/garage)
     (self + /modules/container/immich)
     (self + /modules/container/immich-postgresql)
-    (self + /modules/container/niks3)
     (self + /modules/container/portainer-agent)
-    (self + /modules/container/postgresql)
     (self + /modules/container/rsyncd)
     (self + /modules/container/syncthing)
     (self + /modules/container/valkey)
@@ -25,8 +23,6 @@ in
   virtualisation.quadlet = {
     secrets = {
       immich-postgresql.file = toString (self + /secrets/immich-postgresql.age);
-      niks3-database-url.file = toString (self + /secrets/niks3-database-url.age);
-      niks3-postgresql.file = toString (self + /secrets/niks3-postgresql.age);
     };
   };
 
@@ -61,25 +57,9 @@ in
       passwordSecret = config.virtualisation.quadlet.secrets.immich-postgresql;
     };
 
-    niks3 = {
-      enable = true;
-      databaseUrlSecret = config.virtualisation.quadlet.secrets.niks3-database-url;
-      gc.enable = true;
-    };
     portainer-agent.enable = true;
     rsyncd.enable = true;
     syncthing.enable = true;
-
-    postgresql = {
-      enable = true;
-      instances.niks3 = {
-        enable = true;
-        database = "niks3";
-        username = "niks3";
-        networks = [ networks.niks3.ref ];
-        passwordSecret = config.virtualisation.quadlet.secrets.niks3-postgresql;
-      };
-    };
 
     valkey = {
       enable = true;

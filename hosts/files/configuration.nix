@@ -11,6 +11,7 @@
     ./hardware.nix
     ./containers.nix
     (self + /modules/nixos/knot)
+    (self + /modules/nixos/niks3-server)
     (self + /modules/nixos/podman-secrets)
     (self + /modules/nixos/update)
     inputs.ci-bridge.nixosModules.default
@@ -167,6 +168,8 @@
     hostname = hostname;
     user = "trev";
   };
+
+  trev.niks3-server.enable = true;
 
   trev.knot = {
     enable = true;

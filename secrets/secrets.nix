@@ -70,8 +70,6 @@ builtins.mapAttrs (_: secret: secret // { publicKeys = recipients secret.publicK
   "garage-rpc.age".publicKeys = keys.local ++ [ keys.files ];
   "immich-postgresql.age".publicKeys = keys.local ++ [ keys.files ];
   "knot-master-key.age".publicKeys = keys.local ++ [ keys.files ];
-  "niks3-database-url.age".publicKeys = keys.local ++ [ keys.files ];
-  "niks3-postgresql.age".publicKeys = keys.local ++ [ keys.files ];
   "niks3-signing-key.age".publicKeys = keys.local ++ [ keys.files ];
   "rsyncd.age".publicKeys = keys.local ++ [ keys.files ];
 
