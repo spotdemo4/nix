@@ -57,11 +57,13 @@ let
 
   gc = pkgs.writeShellApplication {
     name = "update-gc";
+    runtimeInputs = [ pkgs.sqlite ];
     text = ''
       PATH="$PATH:${nixBin}"
       # background priority, for both CPU and disk
       /usr/sbin/taskpolicy -b nix-collect-garbage ${lib.escapeShellArgs cfg.gc.options}
     ''
+    + builtins.readFile ../../../lib/update/clean-build-traces.sh
     + lib.optionalString cfg.gc.optimise ''
       /usr/sbin/taskpolicy -b nix-store --optimise
     '';

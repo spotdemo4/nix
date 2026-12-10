@@ -166,6 +166,7 @@ in
         runtimeInputs = [
           pkgs.coreutils
           pkgs.util-linux
+          pkgs.sqlite
           nix
         ];
 
@@ -185,6 +186,7 @@ in
           + ''
             nice -n 19 ionice -c 3 nix-collect-garbage ${lib.escapeShellArgs cfg.gc.options}
           ''
+          + builtins.readFile ../../../lib/update/clean-build-traces.sh
           + lib.optionalString cfg.gc.optimise ''
             nice -n 19 ionice -c 3 nix-store --optimise
           '';
