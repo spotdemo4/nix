@@ -386,8 +386,9 @@ in
         # The VMs' tap devices don't exist until their workers create them, so it listens on
         # every address, which the firewall limits to the VMs
         bind = "0.0.0.0:${toString cfg.hostCache.port}";
-        # Jobs try it before other caches (cache.nixos.org's is 40)
-        priority = 30;
+        # Jobs try it before other caches: nix.trev.zip's is 30 and cache.nixos.org's 40, and
+        # Nix tries caches of the same priority in no set order
+        priority = 20;
       };
     };
 
