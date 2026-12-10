@@ -1,4 +1,4 @@
-# Lets the desktop, laptop and htpc build aarch64-darwin derivations here, over SSH as `builder`,
+# Lets the desktop and laptop build aarch64-darwin derivations here, over SSH as `builder`,
 # as they build x86_64-linux ones on the build host.
 {
   lib,

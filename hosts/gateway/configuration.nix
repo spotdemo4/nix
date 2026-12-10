@@ -206,7 +206,6 @@
           trev = [
             "desktop"
             "dev"
-            "htpc"
             "laptop"
             "phone"
           ];

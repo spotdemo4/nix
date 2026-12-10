@@ -125,10 +125,6 @@ builtins.mapAttrs (_: secret: secret // { publicKeys = recipients secret.publicK
     keys.devTrev
   ];
   "device-dev.age".publicKeys = [ keys.devTrev ];
-  "device-htpc.age".publicKeys = [
-    keys.devTrev
-    keys.htpc
-  ];
   "device-laptop.age".publicKeys = [
     keys.devTrev
     keys.laptop

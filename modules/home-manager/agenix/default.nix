@@ -1,5 +1,5 @@
 # trev's post-quantum age identity, for home-manager's agenix and for editing secrets with
-# `secret`. On desktop, htpc and laptop, the system's agenix decrypts with it too
+# `secret`. On desktop and laptop, the system's agenix decrypts with it too
 # (trev.agenix.identity). Like the system's, it's generated on activation, and the SSH key
 # stays an identity for the secrets still encrypted to it.
 {
