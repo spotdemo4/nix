@@ -44,6 +44,7 @@ in
   age.secrets = {
     forgejo-runner.file = self + /secrets/forgejo-runner.age;
     forgejo-runner-api.file = self + /secrets/forgejo-runner-api.age;
+    ci-host-cache.file = self + /secrets/ci-host-cache.age;
   };
 
   trev.ciMicrovm = {
@@ -58,6 +59,11 @@ in
     stateDirectory = "desktop-ci";
     idleCores.enable = true;
     waitWhile = lib.getExe suspendComing;
+    hostCache = {
+      enable = true;
+      signKeyFile = config.age.secrets.ci-host-cache.path;
+      publicKey = "ci-host-cache:0FXX5n6huov9QQGPgeGXLBsNiKyEFSsrQIB0UqiyojY=";
+    };
   };
 
   # CPU weight only counts against sibling cgroups, so ci.slice sits at the top level, next

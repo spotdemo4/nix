@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # Runs the one Forgejo job the host passed into this VM, and reports how it went on the
 # status disk. CONFIG (runner config), INPUT (the unpacked input disk), DATA (the data disk's
-# mount point), STATUS_DISK (the status disk) and MIN_FREE_GIB are set by the Nix wrapper.
+# mount point), STATUS_DISK (the status disk), MIN_FREE_GIB, and HOST_CACHE_PORT and
+# HOST_CACHE_KEY (empty without a host cache) are set by the Nix wrapper.
 
 # writeShellApplication sets errexit, but command substitutions drop it without this.
 shopt -s inherit_errexit
@@ -45,6 +46,15 @@ if low_on_space; then
     echo "Removing the actions caches"
     rm -rf "$DATA/cache" "$HOME/.cache"
   fi
+fi
+
+# The host's binary cache is at the gateway, which differs per VM, so the jobs' nix settings
+# are added to the runner's config here; the runner passes them to every job. Jobs try it
+# before the other caches, and trust its key as well as theirs.
+if [[ -n $HOST_CACHE_PORT ]]; then
+  nix_config="extra-substituters = http://$(<"$INPUT/gateway"):$HOST_CACHE_PORT"$'\n'"extra-trusted-public-keys = $HOST_CACHE_KEY"
+  jq --arg nix "$nix_config" '.runner.envs.NIX_CONFIG = $nix' "$CONFIG" >"$INPUT/runner.config.json"
+  CONFIG=$INPUT/runner.config.json
 fi
 
 # From here on, the runner may use its registration, so the host must not reuse it

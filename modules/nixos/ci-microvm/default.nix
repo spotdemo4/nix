@@ -12,6 +12,9 @@
 #   it to take other jobs, and their secrets.
 # - The VMs reach the internet through NAT, but not the host, private networks (the LAN, a
 #   WireGuard network, a tailnet) or each other.
+# - With hostCache, the host serves its Nix store as a binary cache to the VMs (and only to
+#   them), which jobs try before any other cache, so paths the host has don't come from the
+#   internet. Jobs may read every path in the host's store.
 # - Stopping a worker (including on a deploy that changes it) shuts its VM down, which
 #   cancels its job.
 {
@@ -59,6 +62,7 @@ let
       specialArgs = {
         inherit inputs self;
         inherit (cfg) minFreeGiB;
+        hostCache = { inherit (cfg.hostCache) enable port publicKey; };
       };
       modules = [
         inputs.microvm.nixosModules.microvm
@@ -147,6 +151,9 @@ let
       text = builtins.readFile ./worker.sh;
     };
 
+  # lets the VMs reach the host's binary cache, and nothing else of the host
+  cacheRule = "-i ci-tap+ -s ${subnet} -p tcp --dport ${toString cfg.hostCache.port} -j ACCEPT";
+
   # Run by the NixOS firewall when the host has it, or by a service of their own otherwise
   firewallStart = ''
     for cmd in iptables ip6tables; do
@@ -155,6 +162,11 @@ let
       $cmd -w -N ci-microvm-fwd 2>/dev/null || $cmd -w -F ci-microvm-fwd
       $cmd -w -C FORWARD -j ci-microvm-fwd 2>/dev/null || $cmd -w -I FORWARD -j ci-microvm-fwd
     done
+    ${lib.optionalString cfg.hostCache.enable ''
+
+      # ...but for the host's binary cache, ahead of the rule above
+      iptables -w -C INPUT ${cacheRule} 2>/dev/null || iptables -w -I INPUT ${cacheRule}
+    ''}
 
     # They may reach the internet, but no private addresses
     iptables -w -A ci-microvm-fwd -o ci-tap+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
@@ -179,6 +191,9 @@ let
       $cmd -w -F ci-microvm-fwd 2>/dev/null || true
       $cmd -w -X ci-microvm-fwd 2>/dev/null || true
     done
+    ${lib.optionalString cfg.hostCache.enable ''
+      iptables -w -D INPUT ${cacheRule} 2>/dev/null || true
+    ''}
     iptables -w -t nat -D POSTROUTING -j ci-microvm-nat 2>/dev/null || true
     iptables -w -t nat -F ci-microvm-nat 2>/dev/null || true
     iptables -w -t nat -X ci-microvm-nat 2>/dev/null || true
@@ -286,6 +301,26 @@ in
       description = "Whether the VMs' network goes through /dev/vhost-net, which needs it on the host.";
     };
 
+    hostCache = {
+      enable = mkEnableOption "serving the host's Nix store to the VMs as a binary cache";
+
+      signKeyFile = mkOption {
+        type = types.str;
+        description = "File with the secret key that signs the host's store paths for the VMs.";
+      };
+
+      publicKey = mkOption {
+        type = types.str;
+        description = "Public key of {option}`signKeyFile`, which the VMs' jobs trust.";
+      };
+
+      port = mkOption {
+        type = types.port;
+        default = 5000;
+        description = "Port the cache listens on, open to the VMs only.";
+      };
+    };
+
     stateDirectory = mkOption {
       type = types.str;
       default = "ci-microvm";
@@ -337,7 +372,24 @@ in
         assertion = cfg.minFreeGiB < cfg.dataDiskGiB;
         message = "trev.ciMicrovm.minFreeGiB needs to be less than dataDiskGiB";
       }
+      {
+        # it listens on every address, and only the firewall keeps the network out
+        assertion = cfg.hostCache.enable -> config.networking.firewall.enable;
+        message = "trev.ciMicrovm.hostCache needs the host's firewall";
+      }
     ];
+
+    services.harmonia.cache = mkIf cfg.hostCache.enable {
+      enable = true;
+      signKeyPaths = [ cfg.hostCache.signKeyFile ];
+      settings = {
+        # The VMs' tap devices don't exist until their workers create them, so it listens on
+        # every address, which the firewall limits to the VMs
+        bind = "0.0.0.0:${toString cfg.hostCache.port}";
+        # Jobs try it before other caches (cache.nixos.org's is 40)
+        priority = 30;
+      };
+    };
 
     users = {
       users.${user} = {

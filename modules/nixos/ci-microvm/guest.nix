@@ -14,8 +14,9 @@
 # - status.img: the guest writes `started` there once its runner may have used its
 #   registration, then `exit N` with the exit status of `forgejo-runner one-job`.
 #
-# The worker's options also set minFreeGiB: the free space on the data disk that each job
-# starts with.
+# The worker's options also set minFreeGiB, the free space on the data disk that each job
+# starts with, and hostCache: whether the host serves its Nix store at its end of the VM's
+# link, which the jobs' nix then fetches from before any other cache.
 {
   lib,
   pkgs,
@@ -23,6 +24,7 @@
   self,
   utils,
   minFreeGiB,
+  hostCache,
   ...
 }:
 let
@@ -62,6 +64,7 @@ let
     ++ (with pkgs; [
       coreutils
       forgejo-runner
+      jq
     ]);
     runtimeEnv = {
       CONFIG = runnerConfig;
@@ -69,6 +72,9 @@ let
       DATA = data;
       STATUS_DISK = "/dev/disk/by-id/virtio-ci-status";
       MIN_FREE_GIB = minFreeGiB;
+      # the host's binary cache, which is on its end of the VM's link
+      HOST_CACHE_PORT = if hostCache.enable then toString hostCache.port else "";
+      HOST_CACHE_KEY = if hostCache.enable then hostCache.publicKey else "";
     };
     text = builtins.readFile ./job.sh;
   };

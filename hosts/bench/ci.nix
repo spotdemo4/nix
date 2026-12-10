@@ -38,6 +38,7 @@ in
   age.secrets = {
     forgejo-runner.file = self + /secrets/forgejo-runner.age;
     forgejo-runner-api.file = self + /secrets/forgejo-runner-api.age;
+    ci-host-cache.file = self + /secrets/ci-host-cache.age;
   };
 
   trev.ciMicrovm = {
@@ -54,5 +55,12 @@ in
     # Sparse, and each keeps at most dataDiskGiB - minFreeGiB between jobs: 3 x 64 GiB of
     # the host's ~330 GB free
     dataDiskGiB = 96;
+    # Harmonia runs on the housekeeping core like everything else systemd starts here, so it
+    # doesn't disturb benchmarks
+    hostCache = {
+      enable = true;
+      signKeyFile = config.age.secrets.ci-host-cache.path;
+      publicKey = "ci-host-cache:0FXX5n6huov9QQGPgeGXLBsNiKyEFSsrQIB0UqiyojY=";
+    };
   };
 }

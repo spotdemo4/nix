@@ -32,6 +32,8 @@ builtins.mapAttrs (_: secret: secret // { publicKeys = recipients secret.publicK
     keys.build
     keys.bench
   ];
+  # signs the host store paths that CI microVMs fetch from their host (modules/nixos/ci-microvm)
+  "ci-host-cache.age".publicKeys = keys.local ++ [ keys.bench ];
   "github-runner.age".publicKeys = keys.local ++ [ keys.build ];
   "quanta-runner.age".publicKeys = keys.local ++ [ keys.build ];
   "spindle-key.age".publicKeys = keys.local ++ [ keys.build ];
