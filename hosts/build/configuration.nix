@@ -154,10 +154,11 @@ in
     };
   };
 
-  # allow users to use nix
+  # allow users to use nix; niks3-auto-upload is the dynamic user the niks3 upload daemon
+  # registers GC roots for queued paths as
   nix.extraOptions = ''
     warn-dirty = false
-    allowed-users = github-runner
+    allowed-users = github-runner niks3-auto-upload
     trusted-users = builder trev
   '';
 
