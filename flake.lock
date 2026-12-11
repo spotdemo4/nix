@@ -1343,16 +1343,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1796401428,
-        "narHash": "sha256-Op42zWSJV+LZ8ry/sd1JjCvuaJ7sQzCWg6LFbK5oZow=",
+        "lastModified": 1796940146,
+        "narHash": "sha256-MXzaBbIatMtVCamzIOObGBd7zYRwyo7D5KQ1SjWQglM=",
         "owner": "spotdemo4",
         "repo": "trevbar",
-        "rev": "10c8562a876c1d8532cb041d8d5b6dd521814a91",
+        "rev": "f2d1b600a4d77eca93b45165226fa6a5f5eafbf9",
         "type": "github"
       },
       "original": {
         "owner": "spotdemo4",
-        "ref": "v0.8.12",
+        "ref": "v0.8.13",
         "repo": "trevbar",
         "type": "github"
       }
