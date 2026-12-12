@@ -214,7 +214,7 @@ in
   options.trev.containers.cliproxyapi = {
     enable = mkEnableOption "CLIProxyAPI container";
 
-    image = mkImageOption "docker.io/eceasy/cli-proxy-api:v8.1.21@sha256:b23a07518286c1a4fbe4cba2277a29447926b8f1cf8cf7afd8aab20fb928b2c3";
+    image = mkImageOption "docker.io/eceasy/cli-proxy-api:v8.1.23@sha256:e62a131cd2921c90d8fee43d75a7100ae3256446fe1ab38b54e0591159fe0cff";
 
     domain = mkOption {
       type = types.str;
