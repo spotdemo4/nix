@@ -101,6 +101,25 @@ in
     "systemd.tty.term.console=dumb"
   ];
 
+  # Compressed swap in the VM's own memory, so a job whose builds peak briefly over the VM's
+  # memory slows down instead of being killed: a check that builds three Rust crates at once
+  # peaked at about 8.5 GiB in a 7 GiB VM. It needs no disk, so swapping can't eat into the
+  # IO the hosts cap their slots at, and the VM's memory, and with it QEMU's slot cap, stays
+  # the same. memoryPercent is the swap's uncompressed size: compiler memory compresses about
+  # 3:1, so filling it takes about a third of that.
+  zramSwap = {
+    enable = true;
+    algorithm = "zstd";
+    memoryPercent = 100;
+  };
+  boot.kernel.sysctl = {
+    # swap to zram before dropping the page cache, which would have to be read back from
+    # the data disk under the host's IO caps
+    "vm.swappiness" = 180;
+    # zram has no seek cost, so reading ahead of the page that faulted only wastes time
+    "vm.page-cluster" = 0;
+  };
+
   networking = {
     hostName = "ci";
     useDHCP = false;
