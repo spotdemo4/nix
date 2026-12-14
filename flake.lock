@@ -164,16 +164,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1796940181,
-        "narHash": "sha256-8wGygISOQHIo4uiBrb0vwx94GjIQYXnHwCgdBP/pYXM=",
-        "ref": "refs/tags/v0.3.2",
-        "rev": "e37bcca5049b03adc75e0ba64b9e3afe309b67c5",
+        "lastModified": 1797285704,
+        "narHash": "sha256-5UF1qUaT+n1w4Qqd5X66DvyYpBiq3oFkxVCT5OKMtVQ=",
+        "ref": "refs/tags/v0.3.3",
+        "rev": "af71ad9cdd09966f05bc71928c230e4149c89a0d",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/ci-bridge"
       },
       "original": {
-        "ref": "refs/tags/v0.3.2",
+        "ref": "refs/tags/v0.3.3",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/ci-bridge"
@@ -559,11 +559,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1770585520,
-        "narHash": "sha256-yBz9Ozd5Wb56i3e3cHZ8WcbzCQ9RlVaiW18qDYA/AzA=",
+        "lastModified": 1797150209,
+        "narHash": "sha256-V91yoxwahZMcO7PgL6rucYLEgil3jtz+ro0C0Oxqj44=",
         "owner": "nix-community",
         "repo": "gomod2nix",
-        "rev": "1201ddd1279c35497754f016ef33d5e060f3da8d",
+        "rev": "0c93a59c1a9bef01cc38fcfb98c75458359c77ea",
         "type": "github"
       },
       "original": {
