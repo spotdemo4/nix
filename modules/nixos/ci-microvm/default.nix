@@ -89,6 +89,12 @@ let
                 # sparse image
                 mountPoint = null;
                 size = dataDiskMiB;
+                # O_DIRECT (cache=none): the guest caches the disk itself, and the host's
+                # copy of what a job writes counts against the slot's memory cap, where
+                # pages being written back can't be reclaimed. A job writing GBs to the
+                # disk filled the cap's last GB that way, and the slot's OOM killer took
+                # the VM.
+                direct = true;
               }
               {
                 image = "input.img";
