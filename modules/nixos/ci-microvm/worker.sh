@@ -3,10 +3,15 @@
 # URL, RUNNER_NAME, LABELS (registration form), REGISTRATION_TOKEN and API_TOKEN (secret
 # files), STATE (the slot's state directory), DATA_DISK_MIB (the data disk's size), CLAIMS
 # (directory shared by the workers), RUNNER (the VM's runner), TAP, HOST_ADDRESS,
-# GUEST_ADDRESS, GATEWAY, JOB_TIMEOUT, CPUS (cpuset list), CHECK_IDLE (true to only start
-# jobs while the host leaves the cores idle), MAX_BUSY (percent), SAMPLE (seconds),
-# WAIT_WHILE (a command, or empty), LAUNCHER (a command prefix for the VM, or empty),
-# INTERVAL and WORKERS are set by the Nix wrapper, and SLOT by the unit.
+# GUEST_ADDRESS, GATEWAY (all empty for a VM that gets its address from the hypervisor),
+# JOB_TIMEOUT, CPUS (cpuset list, or empty), CHECK_IDLE (true to only start jobs while the
+# host leaves the cores idle), MAX_BUSY (percent), SAMPLE (seconds), WAIT_WHILE (a command,
+# or empty), LAUNCHER (a command prefix for the VM, or empty), PREPARE (a command that has to
+# succeed before each VM starts, or empty), INTERVAL and WORKERS are set by the Nix wrapper,
+# and SLOT by the service.
+#
+# It runs on Linux hosts (modules/nixos/ci-microvm) and macOS hosts (modules/darwin/ci-vz),
+# so the Linux-only parts (/proc/stat, the tap device) only run where they're configured.
 
 # writeShellApplication sets errexit, but command substitutions drop it without this.
 shopt -s inherit_errexit
@@ -114,6 +119,7 @@ register() {
 
 # The tap device stays between VMs; QEMU attaches to it as root, before dropping privileges
 setup_tap() {
+  [[ -n $TAP ]] || return 0
   if [[ ! -e /sys/class/net/$TAP ]]; then
     ip tuntap add dev "$TAP" mode tap vnet_hdr
   fi
@@ -124,13 +130,22 @@ setup_tap() {
 vm=
 stopping=false
 # Stopping the unit only signals this script (KillMode=mixed), which shuts the VM down so
-# the guest's runner can cancel its job; systemd kills what's left after TimeoutStopSec
+# the guest's runner can cancel its job; systemd kills what's left after TimeoutStopSec.
+# A runner without a shutdown command shuts the VM down on SIGTERM, which timeout passes on.
 stop() {
   stopping=true
   if [[ -n $vm ]]; then
     echo "Shutting down the VM, which cancels its job" >&2
-    (cd "$STATE" && "$RUNNER/bin/microvm-shutdown") || kill "$vm" 2>/dev/null || true
+    if [[ -x $RUNNER/bin/microvm-shutdown ]] && (cd "$STATE" && "$RUNNER/bin/microvm-shutdown"); then
+      return
+    fi
+    kill "$vm" 2>/dev/null || true
   fi
+}
+
+# succeeds when the host is ready for a VM, such as with its firewall rules in place
+prepare() {
+  [[ -z $PREPARE ]] || "$PREPARE"
 }
 trap stop TERM INT
 
@@ -142,8 +157,10 @@ run_vm() {
   input=$(mktemp -d)
   cp "$STATE/runner.json" "$input/runner.json"
   echo "$handle" >"$input/handle"
-  echo "$GUEST_ADDRESS" >"$input/address"
-  echo "$GATEWAY" >"$input/gateway"
+  if [[ -n $GUEST_ADDRESS ]]; then
+    echo "$GUEST_ADDRESS" >"$input/address"
+    echo "$GATEWAY" >"$input/gateway"
+  fi
   tar -cf "$STATE/input.img" -C "$input" .
   rm -rf "$input"
   # zeroed, so a guest that never reports leaves it empty
@@ -180,7 +197,7 @@ while ! $stopping; do
     continue
   fi
 
-  if $stopping || ! register; then
+  if $stopping || ! prepare || ! register; then
     rmdir "$CLAIMS/$handle"
     $stopping || sleep "$INTERVAL"
     continue

@@ -1,5 +1,6 @@
-# NixOS guest that runs one Forgejo CI job, started by a worker from ./default.nix, which
-# also sets how the VM looks from outside: its CPUs, memory, disks and network device.
+# NixOS guest that runs one Forgejo CI job, started by a worker from ./default.nix (QEMU on
+# NixOS hosts) or modules/darwin/ci-vz (Virtualization.framework on macOS hosts), which also
+# set how the VM looks from outside: its hypervisor, CPUs, memory, disks and network device.
 #
 # Every job gets a fresh VM: it boots from a read-only store image onto a tmpfs root, so
 # nothing a job does outlives it except what it leaves on its slot's data disk, which keeps
@@ -10,32 +11,42 @@
 # - data.img: mounted at /var/lib/ci. The guest grows its filesystem to fill the image, which
 #   the worker grows when the slot's data disk size goes up.
 # - input.img, read-only: a tar archive with the runner's one-job registration
-#   (runner.json), the handle of the job to take, and the VM's address and gateway.
+#   (runner.json), the handle of the job to take, and with a static network, the VM's
+#   address and gateway.
 # - status.img: the guest writes `started` there once its runner may have used its
 #   registration, then `exit N` with the exit status of `forgejo-runner one-job`.
 #
-# The worker's options also set minFreeGiB, the free space on the data disk that each job
-# starts with, and hostCache: whether the host serves its Nix store at its end of the VM's
-# link, which the jobs' nix then fetches from before any other cache.
+# The worker passes the rest as specialArgs:
+# - minFreeGiB: the free space on the data disk that each job starts with.
+# - hostCache: whether the host serves its Nix store at its end of the VM's link, which the
+#   jobs' nix then fetches from before any other cache.
+# - labels: the runner labels, in the registration form.
+# - disks: the devices of the data, input and status disks.
+# - staticNetwork: whether the VM takes the address and gateway in its input, or DHCP.
+# - runnerEnvs: variables the runner sets in every job.
 {
   lib,
   pkgs,
   config,
-  self,
   utils,
   minFreeGiB,
   hostCache,
+  labels,
+  disks,
+  staticNetwork,
+  runnerEnvs,
   ...
 }:
 let
-  labels = (import (self + /lib/forgejo-runner/labels.nix) { inherit lib; }).forgejo;
   data = "/var/lib/ci";
   input = "/run/ci";
   socket = "/run/podman/podman.sock";
 
-  # systemd's names for the input and status disks' /dev/disk/by-id links
-  inputDevice = "dev-disk-by\\x2did-virtio\\x2dci\\x2dinput.device";
-  statusDevice = "dev-disk-by\\x2did-virtio\\x2dci\\x2dstatus.device";
+  # systemd's names for the input and status disks' devices
+  inputDevice = "${utils.escapeSystemdPath disks.input}.device";
+  statusDevice = "${utils.escapeSystemdPath disks.status}.device";
+  # what the job waits for before it starts
+  networkUnit = if staticNetwork then "ci-network.service" else "network-online.target";
 
   runnerConfig = (pkgs.formats.json { }).generate "forgejo-runner.json" {
     # one job per VM, so info level only logs that job, to the host's journal
@@ -44,7 +55,8 @@ let
       file = "${input}/runner.json";
       capacity = 1;
       inherit labels;
-    };
+    }
+    // lib.optionalAttrs (runnerEnvs != { }) { envs = runnerEnvs; };
     cache = {
       enabled = true;
       dir = "${data}/cache";
@@ -70,7 +82,7 @@ let
       CONFIG = runnerConfig;
       INPUT = input;
       DATA = data;
-      STATUS_DISK = "/dev/disk/by-id/virtio-ci-status";
+      STATUS_DISK = disks.status;
       MIN_FREE_GIB = minFreeGiB;
       # the host's binary cache, which is on its end of the VM's link
       HOST_CACHE_PORT = if hostCache.enable then toString hostCache.port else "";
@@ -80,10 +92,8 @@ let
   };
 in
 {
-  microvm.hypervisor = "qemu";
-
   fileSystems.${data} = {
-    device = "/dev/disk/by-label/ci-data";
+    device = disks.data;
     fsType = "ext4";
     autoResize = true;
     options = [
@@ -92,8 +102,6 @@ in
     ];
   };
 
-  # jobs that run VMs (NixOS tests) get nested virtualization
-  boot.kernelModules = [ "kvm-amd" ];
   boot.kernelParams = [
     "quiet"
     "systemd.show_status=error"
@@ -123,6 +131,9 @@ in
   networking = {
     hostName = "ci";
     useDHCP = false;
+    useNetworkd = lib.mkIf (!staticNetwork) true;
+    # the hosts that hand out addresses block IPv6
+    enableIPv6 = lib.mkIf (!staticNetwork) false;
     usePredictableInterfaceNames = false;
     # nothing listens here but the runner's cache server, which only its jobs use
     firewall.enable = false;
@@ -130,6 +141,13 @@ in
       "1.1.1.1"
       "9.9.9.9"
     ];
+  };
+
+  # The address from the host's DHCP server, but not its DNS server, which is the host
+  systemd.network.networks."10-eth0" = lib.mkIf (!staticNetwork) {
+    matchConfig.Name = "eth0";
+    networkConfig.DHCP = "ipv4";
+    dhcpV4Config.UseDNS = false;
   };
 
   virtualisation = {
@@ -163,11 +181,11 @@ in
       };
       script = ''
         mkdir -p -m 0700 ${input}
-        tar -xf /dev/disk/by-id/virtio-ci-input -C ${input}
+        tar -xf ${disks.input} -C ${input}
       '';
     };
 
-    ci-network = {
+    ci-network = lib.mkIf staticNetwork {
       description = "Configure the address the host passed in";
       requires = [
         "ci-input.service"
@@ -194,13 +212,16 @@ in
       wantedBy = [ "multi-user.target" ];
       requires = [
         "ci-input.service"
-        "ci-network.service"
+      ]
+      ++ lib.optional staticNetwork networkUnit
+      ++ [
         "podman.socket"
         statusDevice
       ];
+      wants = lib.optional (!staticNetwork) networkUnit;
       after = [
         "ci-input.service"
-        "ci-network.service"
+        networkUnit
         "podman.socket"
         statusDevice
         # so the job sees the data disk's full size

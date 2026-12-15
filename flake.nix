@@ -263,6 +263,7 @@
               determinate.darwinModules.default
               agenix.darwinModules.default
               ./modules/darwin/agenix
+              ./modules/darwin/ci-vz
               ./hosts/${hostname}/darwin-configuration.nix
             ];
           }

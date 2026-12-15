@@ -61,15 +61,26 @@ let
     (inputs.nixpkgs.lib.nixosSystem {
       specialArgs = {
         inherit inputs self;
-        inherit (cfg) minFreeGiB;
+        inherit (cfg) minFreeGiB labels;
         hostCache = { inherit (cfg.hostCache) enable port publicKey; };
+        # microvm.nix formats the data disk with its label, and gives the others serials
+        disks = {
+          data = "/dev/disk/by-label/ci-data";
+          input = "/dev/disk/by-id/virtio-ci-input";
+          status = "/dev/disk/by-id/virtio-ci-status";
+        };
+        staticNetwork = true;
+        runnerEnvs = { };
       };
       modules = [
         inputs.microvm.nixosModules.microvm
         ./guest.nix
         {
           nixpkgs.hostPlatform = pkgs.stdenv.hostPlatform.system;
+          # jobs that run VMs (NixOS tests) get nested virtualization
+          boot.kernelModules = [ "kvm-amd" ];
           microvm = {
+            hypervisor = "qemu";
             vcpu = cfg.vcpus;
             mem = cfg.memoryMiB;
             # QEMU drops root once it has opened the tap device, KVM and the disks
@@ -153,6 +164,7 @@ let
         INTERVAL = cfg.pollInterval;
         WORKERS = lib.length cfg.slots;
         LAUNCHER = if cfg.launcher == null then "" else cfg.launcher;
+        PREPARE = "";
       };
       text = builtins.readFile ./worker.sh;
     };

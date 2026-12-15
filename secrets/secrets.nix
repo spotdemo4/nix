@@ -27,10 +27,12 @@ builtins.mapAttrs (_: secret: secret // { publicKeys = recipients secret.publicK
     keys.bench
     keys.mini
   ];
-  # a read:admin token, which lists the jobs waiting for a runner (modules/nixos/ci-microvm)
+  # a read:admin token, which lists the jobs waiting for a runner (modules/nixos/ci-microvm,
+  # modules/darwin/ci-vz)
   "forgejo-runner-api.age".publicKeys = keys.local ++ [
     keys.build
     keys.bench
+    keys.mini
   ];
   # signs the host store paths that CI microVMs fetch from their host (modules/nixos/ci-microvm)
   "ci-host-cache.age".publicKeys = keys.local ++ [ keys.bench ];

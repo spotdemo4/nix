@@ -1,4 +1,4 @@
-# Mac mini (M6, 16 GB), running Forgejo CI jobs for macOS and, in a Linux VM, arm64 Linux.
+# Mac mini (M6, 16 GB), running Forgejo CI jobs for macOS and, in a VM per job, arm64 Linux.
 {
   hostname,
   pkgs,
@@ -42,7 +42,7 @@ in
       ];
       extra-system-features = [ "recursive-nix" ];
     };
-    # Determinate's Native Linux Builder builds the aarch64-linux closure of the runner VM
+    # Determinate's Native Linux Builder builds the aarch64-linux closure of the CI VMs
     determinateNixd.builder.state = "enabled";
   };
   # the file the Determinate installer writes (with `--extra-conf "use-case-hack = false"`),

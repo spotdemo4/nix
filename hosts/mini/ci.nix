@@ -9,13 +9,12 @@
 # - The runner runs as a launch agent in `runner`'s desktop session, which macOS logs in at
 #   boot, rather than as a daemon: Safari, and so safaridriver, only work in a logged-in GUI
 #   session, as on GitHub's macOS runners. Auto-login needs FileVault off.
-# - arm64 Linux jobs run in podman containers inside a NixOS VM on Apple's
-#   Virtualization.framework (./linux-vm.nix), which registers as its own runner.
+# - arm64 Linux jobs run in podman containers, each job in a fresh NixOS VM on Apple's
+#   Virtualization.framework (modules/darwin/ci-vz), which doesn't share the host's Nix store.
 # - Both register instance-wide with the same token as the build host.
 {
   config,
   hostname,
-  inputs,
   lib,
   pkgs,
   self,
@@ -217,7 +216,6 @@ let
   # Whether no CI jobs are running, for updates to wait for
   idleCheck = pkgs.writeShellApplication {
     name = "ci-idle";
-    runtimeInputs = [ pkgs.openssh ];
     text = ''
       # macOS jobs run as children of `forgejo-runner one-job`, which the agent runs in runner's
       # session, and which has none while it waits for a job. The agent's other children are
@@ -232,34 +230,10 @@ let
         done
       fi
 
-      # arm64 Linux jobs run in containers in the VM, whose root account lets this host's
-      # key list them and nothing else. A VM that's unreachable isn't running jobs either.
-      if containers=$(
-        ssh -i /etc/ssh/ssh_host_ed25519_key -p 2222 \
-          -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10 \
-          -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
-          root@127.0.0.1
-      ); then
-        [[ -z $containers ]]
-      fi
+      # arm64 Linux jobs each run in a VM of their own
+      ${lib.getExe config.trev.ciVz.idleCheck}
     '';
   };
-
-  # The VM's state (its disks, and the token it registers with) lives here
-  vmDir = "/var/lib/linux-vm";
-  vm =
-    (inputs.nixpkgs.lib.nixosSystem {
-      specialArgs = { inherit inputs self; };
-      modules = [
-        ./linux-vm.nix
-        {
-          nixpkgs.hostPlatform = "aarch64-linux";
-          networking.hostName = "${hostname}-linux";
-          virtualisation.host.pkgs = pkgs;
-          virtualisation.sharedDirectories.secrets.source = "${vmDir}/secrets";
-        }
-      ];
-    }).config.system.build.vm;
 in
 {
   # Switching restarts a runner when its config changed, which cancels its jobs
@@ -303,23 +277,29 @@ in
       owner = user;
       group = "staff";
     };
-    # A copy outside /run/agenix, whose generation symlinks wouldn't resolve in the VM
-    forgejo-runner-vm = {
-      file = self + /secrets/forgejo-runner.age;
-      path = "${vmDir}/secrets/forgejo-runner";
-      symlink = false;
-    };
+    forgejo-runner-api.file = self + /secrets/forgejo-runner-api.age;
   };
 
-  # rotate the runner's and the VM's logs at 10 MB, keeping 3
+  trev.ciVz = {
+    enable = true;
+    # runner's, which the Linux workers read as root
+    registrationTokenFile = config.age.secrets.forgejo-runner.path;
+    apiTokenFile = config.age.secrets.forgejo-runner-api.path;
+    # half of the mini, leaving the rest to macOS jobs. macOS gets each VM's memory back
+    # once its job is done.
+    vcpus = 6;
+    memoryMiB = 8 * 1024;
+    # Sparse, and keeps at most dataDiskGiB - minFreeGiB between jobs
+    dataDiskGiB = 64;
+    # nix-fast-build starts one evaluation worker per CPU Python sees, which is all of the
+    # VM's; at around 2 GB each, this keeps a job's workers within the VM's memory
+    runnerEnvs.PYTHON_CPU_COUNT = "2";
+  };
+
+  # rotate the runner's log at 10 MB, keeping 3
   environment.etc."newsyslog.d/ci.conf".text = ''
     # logfilename        [owner:group]  mode count size when flags
     ${runnerLog}  ${user}:staff  640  3     10240 *    NJ
-    /var/log/linux-vm.log  root:wheel  640  3     10240 *    NJ
-  '';
-
-  system.activationScripts.preActivation.text = ''
-    mkdir -p ${vmDir}
   '';
 
   # nix-darwin only installs launch agents for the primary user, or in /Library/LaunchAgents for
@@ -449,18 +429,4 @@ in
       fi
     fi
   '';
-
-  launchd.daemons = {
-    linux-vm = {
-      command = lib.getExe vm;
-      serviceConfig = {
-        WorkingDirectory = vmDir;
-        RunAtLoad = true;
-        KeepAlive = true;
-        ThrottleInterval = 30;
-        StandardOutPath = "/var/log/linux-vm.log";
-        StandardErrorPath = "/var/log/linux-vm.log";
-      };
-    };
-  };
 }
