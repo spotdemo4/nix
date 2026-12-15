@@ -37,6 +37,14 @@ if [[ ! -s $input/handle ]]; then
   finish
 fi
 
+# The simulator runtimes' disk images aren't mounted at boot. The first simctl call mounts them
+# under /Library/Developer/CoreSimulator/Volumes, and about a minute later cryptexd mounts them
+# again under its own folder and the first mounts go. CoreSimulator shuts down any simulator
+# booted from a runtime whose volume is going, which fails a job's tests if they're running
+# then, so the runtimes are mounted now and the job waits for the move further down.
+legacy_runtimes=/Library/Developer/CoreSimulator/Volumes/
+/usr/bin/xcrun simctl runtime list >/dev/null 2>&1 || true
+
 # Determinate Nix mounts its store volume, and starts its daemon, a little after login
 nix=/nix/var/nix/profiles/default/bin
 for _ in {1..120}; do
@@ -53,6 +61,16 @@ done <"$input/paths"
 if ! "$nix/nix-store" --realise "${paths[@]}" >/dev/null; then
   echo "error: could not fetch the runner and tools" >&2
   finish
+fi
+
+# The runtimes' move to cryptexd's folder, if it hasn't happened yet. A job that comes after a
+# move that never finishes may still get a working simulator, so it isn't failed for it.
+for _ in {1..180}; do
+  /sbin/mount | grep -qF " on $legacy_runtimes" || break
+  sleep 1
+done
+if /sbin/mount | grep -qF " on $legacy_runtimes"; then
+  echo "warning: the simulator runtimes are still mounted under $legacy_runtimes" >&2
 fi
 
 mkdir -p "$HOME/ci"
