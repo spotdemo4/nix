@@ -1,0 +1,78 @@
+#!/bin/bash
+# Sets up a fresh macOS guest as the CI image, run in it over SSH by ./image.sh as the CI
+# user, which the guest provisioning API created with auto-login and SSH. ./image.sh copies
+# the files it needs into ~/provision first: the job agent's script (bootstrap.sh) and launch
+# agent (job.plist), the Nix store paths of the runner and tools (paths), Nix's settings
+# (nix.custom.conf), and the user's password (password).
+# XCODE (the Xcode to select, already copied into /Applications) is set by ./image.sh.
+
+set -euo pipefail
+
+provision=$HOME/provision
+
+# Public DNS servers: the host's DNS proxy, which DHCP hands out, is at an address the host's
+# firewall keeps the VMs from
+service=$(networksetup -listallnetworkservices | sed -n 2p)
+sudo networksetup -setdnsservers "$service" 1.1.1.1 9.9.9.9
+
+# What GitHub's and Cirrus's macOS runner images do: no sleep, screen saver, screen lock,
+# Spotlight indexing or automatic updates, US English, and UTC
+sudo systemsetup -setsleep Off 2>/dev/null || true
+sudo defaults write /Library/Preferences/com.apple.screensaver loginWindowIdleTime 0
+defaults -currentHost write com.apple.screensaver idleTime 0
+sudo mdutil -a -i off >/dev/null
+sudo softwareupdate --schedule off >/dev/null 2>&1 || true
+sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload -bool false
+sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates -bool false
+sudo defaults write /Library/Preferences/.GlobalPreferences AppleLanguages -array en-US
+sudo defaults write /Library/Preferences/.GlobalPreferences AppleLocale -string en_US
+defaults write NSGlobalDomain AppleLanguages -array en-US
+defaults write NSGlobalDomain AppleLocale -string en_US
+sudo ln -sf /var/db/timezone/zoneinfo/UTC /etc/localtime
+# Only works while the user is logged in, which auto-login has done
+sysadminctl -screenLock off -password "$(<"$provision/password")" 2>/dev/null || true
+
+# Safari's WebDriver support, which needs Safari's defaults to exist first
+/Applications/Safari.app/Contents/MacOS/Safari &
+safari=$!
+sleep 30
+kill -9 "$safari" 2>/dev/null || true
+sudo safaridriver --enable
+
+# Xcode, as the active developer directory, with its licence, first-launch packages and the
+# iOS simulator runtime
+sudo xcode-select --switch "$XCODE"
+sudo xcodebuild -license accept
+sudo xcodebuild -runFirstLaunch
+if ! xcrun simctl list runtimes available --json | grep -q '"platform" : "iOS"'; then
+  sudo xcodebuild -downloadPlatform iOS
+fi
+
+# Nix, with a store of its own
+if [[ ! -x /nix/var/nix/profiles/default/bin/nix ]]; then
+  curl -fsSL https://install.determinate.systems/nix | sh -s -- install --no-confirm
+fi
+# The host's settings, and the CI user as a trusted user, as on GitHub's runners with Nix
+sudo install -m 0644 "$provision/nix.custom.conf" /etc/nix/nix.custom.conf
+sudo launchctl kickstart -k system/systems.determinate.nix-daemon
+# The daemon may take a while to come up after the install
+for _ in {1..60}; do
+  /nix/var/nix/profiles/default/bin/nix store info >/dev/null 2>&1 && break
+  sleep 5
+done
+# The runner and tools, so jobs don't fetch them unless they changed, kept from the garbage
+# collector
+sudo mkdir -p /nix/var/nix/gcroots/ci
+while IFS= read -r path; do
+  sudo /nix/var/nix/profiles/default/bin/nix-store --realise \
+    --add-root "/nix/var/nix/gcroots/ci/${path##*/}" "$path" >/dev/null
+done <"$provision/paths"
+
+# The job agent, which runs the host's job script in this user's desktop session after each
+# boot
+sudo install -d -o root -g wheel /usr/local/libexec
+sudo install -m 0755 -o root -g wheel "$provision/bootstrap.sh" /usr/local/libexec/ci-job
+mkdir -p "$HOME/Library/LaunchAgents"
+install -m 0644 "$provision/job.plist" "$HOME/Library/LaunchAgents/ci-job.plist"
+
+rm -rf "$provision"

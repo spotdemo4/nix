@@ -75,7 +75,9 @@ claim_job() {
         echo "${label_names[*]}"
       )" |
       jq -r '
-        map(select(
+        # Forgejo answers null rather than [] when no job is waiting
+        (. // [])
+        | map(select(
           .status == "waiting"
           and (.runs_on | length > 0)
           and all(.runs_on[]; IN($ARGS.positional[]))

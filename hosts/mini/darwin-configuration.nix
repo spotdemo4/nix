@@ -1,4 +1,4 @@
-# Mac mini (M6, 16 GB), running Forgejo CI jobs for macOS and, in a VM per job, arm64 Linux.
+# Mac mini (M6, 16 GB), running Forgejo CI jobs for macOS and arm64 Linux, each in a VM.
 {
   hostname,
   pkgs,
@@ -32,8 +32,8 @@ in
       # paths that differ only in case would otherwise be renamed, which breaks Linux builds
       # with the Native Linux Builder, since it mounts this store.
       use-case-hack = false;
-      # Like modules/nixos/nix on the NixOS hosts, for CI jobs and the builds other hosts
-      # send here. `extra-` keeps Determinate's own features (external-builders) and the
+      # Like modules/nixos/nix on the NixOS hosts, for the builds other hosts send here, and
+      # given to the macOS CI VMs' Nix (./ci.nix). `extra-` keeps Determinate's own features (external-builders) and the
       # default system features (apple-virt, ...).
       extra-experimental-features = [
         "ca-derivations"

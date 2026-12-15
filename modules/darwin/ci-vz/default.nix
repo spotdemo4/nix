@@ -12,10 +12,9 @@
 #   stays up keeps all the memory it ever touched, since Virtualization.framework's balloon
 #   gives none of it back.
 # - The VMs get their address from Virtualization.framework's NAT, which would let them
-#   reach the host, the LAN and other private networks (a tailnet) too. pf rules stop that;
-#   the workers load them before each VM, and start none without them. They don't stop VMs
-#   on the same NAT network from reaching each other at layer 2, so one worker at a time is
-#   the safe setup for now.
+#   reach the host, the LAN and other private networks (a tailnet) too. The pf rules of
+#   ../ci-firewall stop that; the workers load them before each VM, and start none without
+#   them.
 # - macOS cores can't be reserved like Linux cpusets, so the workers don't check whether
 #   the host leaves them idle.
 # - Stopping a worker (including on a switch that changes it) shuts its VM down, which
@@ -37,55 +36,6 @@ let
   label = slot: "${config.launchd.labelPrefix}.ci-vz-${toString slot}";
   log = slot: "/var/log/ci-vz-${toString slot}.log";
   slots = lib.range 1 cfg.workers;
-
-  # The pf anchor the rules go in: the main ruleset macOS loads at boot evaluates every
-  # anchor under com.apple, in the order of their names, and quick rules end the evaluation
-  anchor = "com.apple/100.ci-vz";
-  # Virtualization.framework's NAT network, on the bridge vmnet creates for it
-  bridge = "bridge100";
-  subnet = "192.168.64.0/24";
-  hostAddress = "192.168.64.1";
-  privateRanges = [
-    "10.0.0.0/8"
-    "100.64.0.0/10"
-    "169.254.0.0/16"
-    "172.16.0.0/12"
-    "192.168.0.0/16"
-    "224.0.0.0/4"
-  ];
-
-  # The VMs may ask the host for an address, but reach nothing else of it, nor private
-  # networks, nor anything over IPv6, which the guests don't use
-  pfRules = pkgs.writeText "ci-vz.pf.conf" ''
-    pass in quick on ${bridge} inet proto udp from any port 68 to { ${hostAddress}, 255.255.255.255 } port 67
-    block drop in quick inet from ${subnet} to { ${lib.concatStringsSep ", " privateRanges} }
-    block drop in quick on ${bridge} inet6 all
-  '';
-
-  firewall = pkgs.writeShellApplication {
-    name = "ci-vz-firewall";
-    runtimeInputs = [ pkgs.gnugrep ];
-    text = ''
-      # Without the main ruleset's anchor point, the anchor's rules would never be evaluated
-      if ! /sbin/pfctl -s rules 2>/dev/null | grep -qF 'anchor "com.apple/*"'; then
-        echo "error: pf's main ruleset has no com.apple anchor point, so the VMs can't be firewalled" >&2
-        exit 1
-      fi
-      # pfctl warns about -f flushing the main ruleset every time, even into an anchor
-      if ! output=$(/sbin/pfctl -a ${anchor} -f ${pfRules} 2>&1); then
-        echo "$output" >&2
-        exit 1
-      fi
-      if ! /sbin/pfctl -a ${anchor} -s rules 2>/dev/null | grep -q '^block'; then
-        echo "error: the VMs' pf rules didn't load" >&2
-        exit 1
-      fi
-      # Each user of pf enables it with a reference of its own, which this keeps
-      if ! /sbin/pfctl -s info 2>/dev/null | grep -q '^Status: Enabled'; then
-        /sbin/pfctl -q -E
-      fi
-    '';
-  };
 
   guest =
     (inputs.nixpkgs.lib.nixosSystem {
@@ -239,12 +189,14 @@ let
         INTERVAL = cfg.pollInterval;
         WORKERS = cfg.workers;
         LAUNCHER = "";
-        PREPARE = lib.getExe firewall;
+        PREPARE = lib.getExe config.trev.ciFirewall;
       };
       text = builtins.readFile ../../nixos/ci-microvm/worker.sh;
     };
 in
 {
+  imports = [ ../ci-firewall ];
+
   options.trev.ciVz = {
     enable = mkEnableOption "Forgejo's Linux CI jobs in per-job VMs on Virtualization.framework";
 
