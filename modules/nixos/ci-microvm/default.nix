@@ -10,6 +10,9 @@
 #   runs `forgejo-runner one-job --handle` for exactly that job. Each VM gets a runner
 #   registration that Forgejo deletes after its one job, so a job that reads it can't use
 #   it to take other jobs, and their secrets.
+# - Forgejo deletes a VM's runner as soon as its job is cancelled, and turns the runner away
+#   from then on, so it never learns of the cancel and would run the job to its end. Its
+#   worker shuts the VM down once the runner is gone.
 # - The VMs reach the internet through NAT, but not the host, private networks (the LAN, a
 #   WireGuard network, a tailnet) or each other.
 # - With hostCache, the host serves its Nix store as a binary cache to the VMs (and only to

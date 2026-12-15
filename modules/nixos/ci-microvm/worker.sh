@@ -63,13 +63,17 @@ held() {
   [[ -n $WAIT_WHILE ]] && "$WAIT_WHILE"
 }
 
+# Prints the header that authenticates a request to Forgejo's API
+auth_header() {
+  printf 'Authorization: token %s\n' "$(sed -n 's/^TOKEN=//p' "$API_TOKEN")"
+}
+
 # Prints the handle of the oldest waiting job that this runner can take and that no other
 # worker has claimed, and claims it. Fails when there's none.
 claim_job() {
   local handles handle
   handles=$(
-    curl -fsS --max-time 30 \
-      -H @<(printf 'Authorization: token %s\n' "$(sed -n 's/^TOKEN=//p' "$API_TOKEN")") \
+    curl -fsS --max-time 30 -H @<(auth_header) \
       "${URL}api/v1/admin/actions/runners/jobs?labels=$(
         IFS=,
         echo "${label_names[*]}"
@@ -94,6 +98,21 @@ claim_job() {
     fi
   done
   return 1
+}
+
+# Succeeds once Forgejo has deleted the runner of the slot's registration, which it does when
+# the runner's job is over: right after the runner reported the end of a job that ran to its
+# end, and right away for a cancelled one. The runner never learns of the cancel, since only
+# Forgejo could tell it, and Forgejo turns it away from then on, so it runs the job to its end.
+runner_deleted() {
+  local id code
+  id=$(jq -r '.id // 0' "$STATE/runner.json" 2>/dev/null) || return 1
+  ((id > 0)) || return 1
+  code=$(
+    curl -s --max-time 30 -o /dev/null -w '%{http_code}' -H @<(auth_header) \
+      "${URL}api/v1/admin/actions/runners/$id"
+  ) || return 1
+  [[ $code == 404 ]]
 }
 
 # Registers a runner that Forgejo deletes after it has run one job, unless the last VM left
@@ -131,17 +150,21 @@ setup_tap() {
 
 vm=
 stopping=false
+# A runner without a shutdown command shuts the VM down on SIGTERM, which timeout passes on.
+shutdown_vm() {
+  if [[ -x $RUNNER/bin/microvm-shutdown ]] && (cd "$STATE" && "$RUNNER/bin/microvm-shutdown"); then
+    return
+  fi
+  kill "$vm" 2>/dev/null || true
+}
+
 # Stopping the unit only signals this script (KillMode=mixed), which shuts the VM down so
 # the guest's runner can cancel its job; systemd kills what's left after TimeoutStopSec.
-# A runner without a shutdown command shuts the VM down on SIGTERM, which timeout passes on.
 stop() {
   stopping=true
   if [[ -n $vm ]]; then
     echo "Shutting down the VM, which cancels its job" >&2
-    if [[ -x $RUNNER/bin/microvm-shutdown ]] && (cd "$STATE" && "$RUNNER/bin/microvm-shutdown"); then
-      return
-    fi
-    kill "$vm" 2>/dev/null || true
+    shutdown_vm
   fi
 }
 
@@ -152,10 +175,14 @@ prepare() {
 trap stop TERM INT
 
 # Runs the job with the given handle in a VM, and sets vm_status to the line the guest
-# reported, or to "busy" when the launcher couldn't start it. Not in a command
-# substitution, whose subshell the trap above couldn't reach.
+# reported, to "busy" when the launcher couldn't start it, or to "over" when its job ended
+# before the VM did, such as by being cancelled. Not in a command substitution, whose
+# subshell the trap above couldn't reach.
 run_vm() {
-  local handle=$1 input launcher status=0
+  local handle=$1 input launcher status=0 sleeper finished deleted_at='' shut_down=false
+  # Seconds a VM whose job is over gets to end on its own, as it does after a job that ran
+  # to its end, before it's shut down
+  local grace=30
   input=$(mktemp -d)
   cp "$STATE/runner.json" "$input/runner.json"
   echo "$handle" >"$input/handle"
@@ -176,9 +203,29 @@ run_vm() {
   read -ra launcher <<<"$LAUNCHER"
   (cd "$STATE" && exec "${launcher[@]}" timeout --kill-after=60 "$JOB_TIMEOUT" "$RUNNER/bin/microvm-run") &
   vm=$!
-  # wait returns early when a signal runs the trap, so wait until the VM is really gone
-  while kill -0 "$vm" 2>/dev/null; do
-    if wait "$vm"; then status=0; else status=$?; fi
+  # Wakes up every INTERVAL seconds to check whether the job is over, and early when a
+  # signal runs the trap, until the VM is really gone
+  while :; do
+    sleep "$INTERVAL" &
+    sleeper=$!
+    # which wait unsets when a signal interrupts it
+    finished=
+    if wait -n -p finished "$vm" "$sleeper"; then status=0; else status=$?; fi
+    kill "$sleeper" 2>/dev/null || true
+    [[ ${finished-} == "$vm" ]] && break
+    if $stopping || $shut_down; then
+      continue
+    fi
+    if [[ -z $deleted_at ]]; then
+      if runner_deleted; then
+        echo "Forgejo deleted the runner of job $handle, so the job is over"
+        deleted_at=$SECONDS
+      fi
+    elif ((SECONDS - deleted_at >= grace)); then
+      echo "Shutting down the VM, whose job is over" >&2
+      shut_down=true
+      shutdown_vm
+    fi
   done
   vm=
   if ((status == 75)) && [[ -n $LAUNCHER ]]; then
@@ -186,6 +233,10 @@ run_vm() {
     return
   fi
   vm_status=$(head -n 1 "$STATE/status.img" | tr -d '\0' | sed 's/ *$//')
+  # Whatever the guest reported as it went down, its registration is used up
+  if [[ -n $deleted_at && $vm_status != "exit 0" ]]; then
+    vm_status=over
+  fi
 }
 
 # Spread the workers out so they don't all ask Forgejo at the same moment
@@ -211,6 +262,11 @@ while ! $stopping; do
   case $vm_status in
   "exit 0")
     echo "Finished job $handle"
+    failures=0
+    rm -f "$STATE/runner.json"
+    ;;
+  over)
+    echo "Job $handle ended before its VM did, such as by being cancelled"
     failures=0
     rm -f "$STATE/runner.json"
     ;;
