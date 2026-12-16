@@ -49,7 +49,7 @@ in
             options = {
               enable = mkEnableOption "the ${name} Gitea runner container";
 
-              image = mkImageOption "docker.io/gitea/runner:6.2.0@sha256:925419dcd27524bcd461bb8c8de7dfca5a8bcd9762c61d4135a64d97c848291c";
+              image = mkImageOption "docker.io/gitea/runner:6.2.1@sha256:cb9bf40fc1909f1443920a6970ebfa084a1285f2df0cbef884018a373ef0bbf0";
 
               url = mkOption {
                 type = types.str;
