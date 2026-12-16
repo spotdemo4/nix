@@ -25,7 +25,7 @@ in
   options.trev.containers.stalwart = {
     enable = mkEnableOption "Stalwart mail server container";
 
-    image = mkImageOption "docker.io/stalwartlabs/stalwart:v1.3.0-alpine@sha256:168a4ce72c244ebf7ce529c0b5bc620af21001676ea904d8f3cebc88bf970959";
+    image = mkImageOption "docker.io/stalwartlabs/stalwart:v1.3.1-alpine@sha256:f32c5de08478c5e61c588806c806fe5b9bd5996d8bda5289d1391ada7d1c43e1";
 
     certificatesPath = mkOption {
       type = types.str;
