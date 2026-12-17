@@ -81,25 +81,27 @@
     };
   };
   programs.zsh.enable = true;
-  services.cadvisor = {
-    enable = true;
-    port = 8069;
-    listenAddress = "0.0.0.0";
-  };
-  services.openssh = {
-    enable = true;
-    # Port 22 belongs to trev-proxy, which forwards it to the knot.
-    ports = [ 2200 ];
-    settings = {
-      PasswordAuthentication = false;
-      KbdInteractiveAuthentication = false;
+  services = {
+    cadvisor = {
+      enable = true;
+      port = 8069;
+      listenAddress = "0.0.0.0";
     };
-  };
-  services.journald.upload = {
-    enable = true;
-    settings.Upload = {
-      URL = "http://10.10.10.109:19532";
-      Compression = "no";
+    openssh = {
+      enable = true;
+      # Port 22 belongs to trev-proxy, which forwards it to the knot.
+      ports = [ 2200 ];
+      settings = {
+        PasswordAuthentication = false;
+        KbdInteractiveAuthentication = false;
+      };
+    };
+    journald.upload = {
+      enable = true;
+      settings.Upload = {
+        URL = "http://10.10.10.109:19532";
+        Compression = "no";
+      };
     };
   };
   # Coordinator of the Rayfish network, which it creates with `ray create` (see the module)
@@ -142,7 +144,7 @@
   trev = {
     update = {
       enable = true;
-      hostname = hostname;
+      inherit hostname;
       user = "trev";
     };
 

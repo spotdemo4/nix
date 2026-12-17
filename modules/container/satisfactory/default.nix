@@ -71,13 +71,13 @@ in
 
     virtualisation.quadlet = {
       containers.satisfactory.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
-        environments = cfg.environments;
+        inherit (cfg) environments;
         volumes = [
           "${volumes.${cfg.volumeName}.ref}:/config"
         ];
-        publishPorts = cfg.publishPorts;
+        inherit (cfg) publishPorts;
       };
 
       volumes.${cfg.volumeName} = { };

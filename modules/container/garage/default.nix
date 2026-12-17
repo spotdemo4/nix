@@ -136,7 +136,7 @@ in
       };
 
       containers.garage.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         environments.RUST_LOG = "garage=warn";
         volumes = [

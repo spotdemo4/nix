@@ -43,13 +43,13 @@ in
   config = mkIf cfg.enable {
     virtualisation.quadlet.containers.portainer-agent = {
       containerConfig = {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         volumes = [
           "${cfg.podmanSocket}:/var/run/docker.sock"
           "${cfg.containerStoragePath}:/var/lib/docker/volumes"
         ];
-        publishPorts = cfg.publishPorts;
+        inherit (cfg) publishPorts;
       };
 
       unitConfig = {

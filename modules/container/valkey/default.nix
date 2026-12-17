@@ -38,9 +38,9 @@ in
               enable = mkEnableOption "the ${name} Valkey container";
 
               image = mkImageOption "docker.io/valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a";
-              publishPorts = publishPorts;
-              networks = networks;
-              args = args;
+              inherit publishPorts;
+              inherit networks;
+              inherit args;
 
               ref = mkOption {
                 type = types.str;
@@ -60,12 +60,12 @@ in
         _: instance:
         nameValuePair instance.ref {
           containerConfig = {
-            image = instance.image;
+            inherit (instance) image;
             pull = "missing";
             healthCmd = "valkey-cli PING";
             notify = "healthy";
-            publishPorts = instance.publishPorts;
-            networks = instance.networks;
+            inherit (instance) publishPorts;
+            inherit (instance) networks;
             environments = {
               VALKEY_EXTRA_FLAGS = builtins.concatStringsSep " " instance.args;
             };

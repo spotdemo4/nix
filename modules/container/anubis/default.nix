@@ -132,7 +132,7 @@ in
         in
         nameValuePair containerName {
           containerConfig = mkContainer {
-            image = cfg.image;
+            inherit (cfg) image;
             pull = "missing";
             environments = {
               BIND = ":8080";

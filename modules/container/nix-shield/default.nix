@@ -61,7 +61,7 @@ in
     };
 
     virtualisation.quadlet.containers.nix-shield.containerConfig = mkContainer {
-      image = cfg.image;
+      inherit (cfg) image;
       pull = "missing";
       publishPorts = [ "${toString cfg.port}:3000" ];
       environments = {

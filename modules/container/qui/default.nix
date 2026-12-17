@@ -77,7 +77,7 @@ in
 
     virtualisation.quadlet = {
       containers.qui.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         environments = {
           PUID = toString cfg.uid;

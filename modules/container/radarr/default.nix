@@ -67,7 +67,7 @@ in
 
     virtualisation.quadlet = {
       containers.radarr.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         environments = {
           PUID = toString cfg.uid;

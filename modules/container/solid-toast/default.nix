@@ -48,7 +48,7 @@ in
     };
 
     virtualisation.quadlet.containers.solid-toast.containerConfig = mkContainer {
-      image = cfg.image;
+      inherit (cfg) image;
       pull = "missing";
       publishPorts = [ "${toString cfg.port}:3000" ];
     };

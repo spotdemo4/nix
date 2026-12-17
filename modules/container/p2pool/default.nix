@@ -85,7 +85,7 @@ in
 
     virtualisation.quadlet = {
       containers.p2pool.containerConfig = {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         volumes = [
           "${volumes.${cfg.volumeName}.ref}:/home/p2pool"

@@ -31,11 +31,46 @@ let
   };
 in
 {
-  # Switching restarts a worker when it changed, which cancels its job
-  trev.update.idle = {
-    enable = true;
-    minutes = 5;
-    check = [ (lib.getExe idleCheck) ];
+  trev = {
+    # Switching restarts a worker when it changed, which cancels its job
+    update.idle = {
+      enable = true;
+      minutes = 5;
+      check = [ (lib.getExe idleCheck) ];
+    };
+
+    ciMacos = {
+      enable = true;
+      # Bump with each macOS major upgrade; the files host's ci-bridge runs macos-26 on
+      # Blacksmith
+      labels = [
+        "macos-27:host"
+        "macos-latest:host"
+      ];
+      registrationTokenFile = config.age.secrets.forgejo-runner.path;
+      apiTokenFile = config.age.secrets.forgejo-runner-api.path;
+      # The host's own, but for the store's case sensitivity, which only matters here
+      nixSettings = removeAttrs config.determinateNix.customSettings [
+        "trusted-users"
+        "use-case-hack"
+      ];
+      vcpus = 6;
+      memoryMiB = 6 * 1024;
+    };
+
+    ciVz = {
+      enable = true;
+      registrationTokenFile = config.age.secrets.forgejo-runner.path;
+      apiTokenFile = config.age.secrets.forgejo-runner-api.path;
+      vcpus = 6;
+      # The guest's compressed swap makes up for some of it
+      memoryMiB = 6 * 1024;
+      # Sparse, and keeps at most dataDiskGiB - minFreeGiB between jobs
+      dataDiskGiB = 64;
+      # nix-fast-build starts one evaluation worker per CPU Python sees, which is all of the
+      # VM's; at around 2 GB each, this keeps a job's workers within the VM's memory
+      runnerEnvs.PYTHON_CPU_COUNT = "2";
+    };
   };
 
   # Both workers read them: the macOS one as the user, the Linux ones as root
@@ -50,39 +85,6 @@ in
       owner = user;
       group = "staff";
     };
-  };
-
-  trev.ciMacos = {
-    enable = true;
-    # Bump with each macOS major upgrade; the files host's ci-bridge runs macos-26 on
-    # Blacksmith
-    labels = [
-      "macos-27:host"
-      "macos-latest:host"
-    ];
-    registrationTokenFile = config.age.secrets.forgejo-runner.path;
-    apiTokenFile = config.age.secrets.forgejo-runner-api.path;
-    # The host's own, but for the store's case sensitivity, which only matters here
-    nixSettings = removeAttrs config.determinateNix.customSettings [
-      "trusted-users"
-      "use-case-hack"
-    ];
-    vcpus = 6;
-    memoryMiB = 6 * 1024;
-  };
-
-  trev.ciVz = {
-    enable = true;
-    registrationTokenFile = config.age.secrets.forgejo-runner.path;
-    apiTokenFile = config.age.secrets.forgejo-runner-api.path;
-    vcpus = 6;
-    # The guest's compressed swap makes up for some of it
-    memoryMiB = 6 * 1024;
-    # Sparse, and keeps at most dataDiskGiB - minFreeGiB between jobs
-    dataDiskGiB = 64;
-    # nix-fast-build starts one evaluation worker per CPU Python sees, which is all of the
-    # VM's; at around 2 GB each, this keeps a job's workers within the VM's memory
-    runnerEnvs.PYTHON_CPU_COUNT = "2";
   };
 
   # Before the macOS jobs moved into VMs, they ran on the host, from a launch agent of the

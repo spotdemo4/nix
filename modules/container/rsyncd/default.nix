@@ -73,7 +73,7 @@ in
       secrets.${cfg.secret.ref} = cfg.secret;
 
       containers.rsyncd.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         secrets = [
           {

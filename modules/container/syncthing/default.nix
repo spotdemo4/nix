@@ -70,9 +70,9 @@ in
 
     virtualisation.quadlet = {
       containers.syncthing.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
-        hostname = cfg.hostname;
+        inherit (cfg) hostname;
         environments = {
           PUID = toString cfg.userId;
           PGID = toString cfg.groupId;

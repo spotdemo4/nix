@@ -85,7 +85,7 @@ in
 
       containers.qbittorrent-port-glue = {
         containerConfig = mkContainer {
-          image = cfg.image;
+          inherit (cfg) image;
           pull = "missing";
           environments = {
             QBITTORRENT_HOST = cfg.qbittorrentHost;

@@ -60,7 +60,7 @@ in
     ];
 
     virtualisation.quadlet.containers.tmail.containerConfig = mkContainer {
-      image = cfg.image;
+      inherit (cfg) image;
       pull = "missing";
       environments.SERVER_URL = cfg.serverUrl;
       publishPorts = [ "${toString cfg.port}:80" ];

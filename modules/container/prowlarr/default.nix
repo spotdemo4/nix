@@ -85,7 +85,7 @@ in
 
     virtualisation.quadlet = {
       containers.prowlarr.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         environments = {
           PUID = toString cfg.uid;
@@ -94,7 +94,7 @@ in
         };
         volumes = [ "${volumes.prowlarr.ref}:/config" ];
         publishPorts = [ "${toString cfg.port}:9696" ];
-        networks = cfg.networks;
+        inherit (cfg) networks;
       };
 
       volumes.prowlarr = { };

@@ -84,9 +84,9 @@ let
   toProviderConfig =
     provider:
     {
-      name = provider.name;
-      priority = provider.priority;
-      disabled = provider.disabled;
+      inherit (provider) name;
+      inherit (provider) priority;
+      inherit (provider) disabled;
       base-url = provider.baseUrl;
       models = map (
         model:
@@ -98,13 +98,13 @@ let
       key-template = lib.optionalAttrs (provider.proxyUrl != null) { proxy-url = provider.proxyUrl; };
     }
     // lib.optionalAttrs (provider.prefix != null) { inherit (provider) prefix; }
-    // lib.optionalAttrs (provider.headers != { }) { headers = provider.headers; };
+    // lib.optionalAttrs (provider.headers != { }) { inherit (provider) headers; };
 
   toClaudeConfig =
     key:
     {
-      name = key.name;
-      priority = key.priority;
+      inherit (key) name;
+      inherit (key) priority;
       key-index = key.index;
       # Forward requests as the client sent them instead of disguising them as
       # Claude Code, and strip any Claude Code identity a client attaches.
@@ -129,7 +129,7 @@ let
         config-version = 8;
         server = {
           host = "0.0.0.0";
-          port = cfg.port;
+          inherit (cfg) port;
         };
         oauth.auth-dir = "/root/.cli-proxy-api";
         access.api-keys = [ ];
@@ -401,7 +401,7 @@ in
     virtualisation.quadlet = {
       containers.cliproxyapi = {
         containerConfig = mkContainer {
-          image = cfg.image;
+          inherit (cfg) image;
           pull = "missing";
           publishPorts = [ "${toString cfg.port}:${toString cfg.port}" ];
           volumes = [

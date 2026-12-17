@@ -88,44 +88,46 @@
   };
   programs.zsh.enable = true;
 
-  services.cadvisor = {
-    enable = true;
-    port = 8069;
-    listenAddress = "0.0.0.0";
-  };
-  services.openssh = {
-    enable = true;
-    ports = [ 22 ];
-    settings = {
-      PasswordAuthentication = false;
-      KbdInteractiveAuthentication = false;
+  services = {
+    cadvisor = {
+      enable = true;
+      port = 8069;
+      listenAddress = "0.0.0.0";
+    };
+    openssh = {
+      enable = true;
+      ports = [ 22 ];
+      settings = {
+        PasswordAuthentication = false;
+        KbdInteractiveAuthentication = false;
+      };
+    };
+    ci-bridge = {
+      enable = true;
+      forgejo.url = "https://trev.zip";
+      github = {
+        repo = "trev-zip/bridge";
+        private = false;
+      };
+      # macos-27 and arm64 Linux jobs run on the mini host instead
+      labels = [
+        "macos-26=blacksmith-6vcpu-macos-26"
+      ];
+      # Sets CI_BRIDGE_FORGEJO_TOKEN and CI_BRIDGE_GITHUB_TOKEN
+      environmentFile = config.age.secrets."ci-bridge".path;
+    };
+
+    journald.upload = {
+      enable = true;
+      settings.Upload = {
+        URL = "http://10.10.10.109:19532";
+        Compression = "no";
+      };
     };
   };
 
   # Runs Forgejo jobs on Blacksmith's GitHub Actions runners
   age.secrets."ci-bridge".file = self + /secrets/ci-bridge.age;
-  services.ci-bridge = {
-    enable = true;
-    forgejo.url = "https://trev.zip";
-    github = {
-      repo = "trev-zip/bridge";
-      private = false;
-    };
-    # macos-27 and arm64 Linux jobs run on the mini host instead
-    labels = [
-      "macos-26=blacksmith-6vcpu-macos-26"
-    ];
-    # Sets CI_BRIDGE_FORGEJO_TOKEN and CI_BRIDGE_GITHUB_TOKEN
-    environmentFile = config.age.secrets."ci-bridge".path;
-  };
-
-  services.journald.upload = {
-    enable = true;
-    settings.Upload = {
-      URL = "http://10.10.10.109:19532";
-      Compression = "no";
-    };
-  };
 
   users.groups.trev.gid = 1000;
   users.users.trev = {
@@ -163,18 +165,20 @@
     autoUpdate.enable = true;
   };
 
-  trev.update = {
-    enable = true;
-    hostname = hostname;
-    user = "trev";
-  };
+  trev = {
+    update = {
+      enable = true;
+      inherit hostname;
+      user = "trev";
+    };
 
-  trev.niks3-server.enable = true;
+    niks3-server.enable = true;
 
-  trev.knot = {
-    enable = true;
-    # trev.zip
-    admins = [ "did:plc:v7ar4oqhsbjmvmmmk4ymx2oq" ];
+    knot = {
+      enable = true;
+      # trev.zip
+      admins = [ "did:plc:v7ar4oqhsbjmvmmmk4ymx2oq" ];
+    };
   };
 
   nixpkgs.config.allowUnfree = true;

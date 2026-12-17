@@ -97,9 +97,9 @@ in
 
     virtualisation.quadlet = {
       containers.plex.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
-        devices = cfg.devices;
+        inherit (cfg) devices;
         environments = {
           PUID = toString cfg.uid;
           PGID = toString cfg.gid;

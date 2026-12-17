@@ -26,19 +26,21 @@ in
       SystemMaxUse = lib.mkDefault "500M";
     };
 
-    # Throttle noisy units that dominated 75% of ingest (see DuckMetrics report).
-    systemd.services.systemd-networkd.serviceConfig.LogRateLimitIntervalSec = lib.mkDefault "30s";
-    systemd.services.systemd-networkd.serviceConfig.LogRateLimitBurst = lib.mkDefault 500;
-    systemd.services.cadvisor.serviceConfig.LogRateLimitIntervalSec = lib.mkDefault "30s";
-    systemd.services.cadvisor.serviceConfig.LogRateLimitBurst = lib.mkDefault 500;
+    systemd.services = {
+      # Throttle noisy units that dominated 75% of ingest (see DuckMetrics report).
+      systemd-networkd.serviceConfig.LogRateLimitIntervalSec = lib.mkDefault "30s";
+      systemd-networkd.serviceConfig.LogRateLimitBurst = lib.mkDefault 500;
+      cadvisor.serviceConfig.LogRateLimitIntervalSec = lib.mkDefault "30s";
+      cadvisor.serviceConfig.LogRateLimitBurst = lib.mkDefault 500;
 
-    systemd.services.systemd-journal-upload.serviceConfig = {
-      ExecStart = [
-        ""
-        "${nonfatalJournalUpload}/bin/systemd-journal-upload-nonfatal"
-      ];
-      NotifyAccess = "all";
-      RestartSec = lib.mkForce "30s";
+      systemd-journal-upload.serviceConfig = {
+        ExecStart = [
+          ""
+          "${nonfatalJournalUpload}/bin/systemd-journal-upload-nonfatal"
+        ];
+        NotifyAccess = "all";
+        RestartSec = lib.mkForce "30s";
+      };
     };
   };
 }

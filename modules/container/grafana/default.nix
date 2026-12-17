@@ -88,13 +88,13 @@ in
       secrets.${cfg.secret.ref} = cfg.secret;
 
       containers.grafana.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         user = "root";
         volumes = [
           "${volumes.${cfg.volumeName}.ref}:/var/lib/grafana"
         ];
-        publishPorts = cfg.publishPorts;
+        inherit (cfg) publishPorts;
         networks = map networkRef cfg.networkNames;
         secrets = [
           {

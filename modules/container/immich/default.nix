@@ -40,7 +40,7 @@ let
   databaseContainer = lib.attrByPath [ database.containerName ] {
     ref = database.containerName;
   } containers;
-  valkeyContainer = lib.attrByPath [ valkey.ref ] { ref = valkey.ref; } containers;
+  valkeyContainer = lib.attrByPath [ valkey.ref ] { inherit (valkey) ref; } containers;
 in
 {
   options.trev.containers.immich = {
@@ -121,9 +121,9 @@ in
           LogRateLimitBurst = "500";
         };
         containerConfig = mkContainer {
-          image = cfg.image;
+          inherit (cfg) image;
           pull = "missing";
-          devices = cfg.devices;
+          inherit (cfg) devices;
           environments = {
             PUID = toString cfg.userId;
             PGID = toString cfg.groupId;

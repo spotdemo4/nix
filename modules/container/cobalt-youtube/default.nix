@@ -38,7 +38,7 @@ in
     ];
 
     virtualisation.quadlet.containers.cobalt-youtube.containerConfig = {
-      image = cfg.image;
+      inherit (cfg) image;
       pull = "missing";
       networks = [
         "container:${gluetun.ref}"

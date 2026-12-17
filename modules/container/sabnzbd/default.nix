@@ -90,7 +90,7 @@ in
 
     virtualisation.quadlet = {
       containers.sabnzbd.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         environments = {
           PUID = toString cfg.uid;
@@ -102,7 +102,7 @@ in
           "${cfg.downloadPath}:/pool/download/sabnzbd"
         ];
         publishPorts = [ "${toString cfg.port}:8080" ];
-        networks = cfg.networks;
+        inherit (cfg) networks;
       };
 
       volumes.sabnzbd = { };

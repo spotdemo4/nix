@@ -54,7 +54,7 @@ in
     services.niks3-auto-upload = lib.mkIf cfg.autoUpload {
       enable = true;
       package = pkgs.trev.niks3;
-      serverUrl = cfg.serverUrl;
+      inherit (cfg) serverUrl;
       authTokenFile = config.age.secrets."niks3".path;
     };
   };

@@ -95,24 +95,81 @@ in
   };
   programs.zsh.enable = true;
 
-  services.cadvisor = {
-    enable = true;
-    port = 8069;
-    listenAddress = "0.0.0.0";
-  };
-  services.openssh = {
-    enable = true;
-    ports = [ 22 ];
-    settings = {
-      PasswordAuthentication = false;
-      KbdInteractiveAuthentication = false;
+  services = {
+    cadvisor = {
+      enable = true;
+      port = 8069;
+      listenAddress = "0.0.0.0";
     };
-  };
-  services.journald.upload = {
-    enable = true;
-    settings.Upload = {
-      URL = "http://10.10.10.109:19532";
-      Compression = "no";
+    openssh = {
+      enable = true;
+      ports = [ 22 ];
+      settings = {
+        PasswordAuthentication = false;
+        KbdInteractiveAuthentication = false;
+      };
+    };
+    journald.upload = {
+      enable = true;
+      settings.Upload = {
+        URL = "http://10.10.10.109:19532";
+        Compression = "no";
+      };
+    };
+    github-runners = {
+      zig-template = {
+        enable = true;
+        url = "https://github.com/spotdemo4/zig-template";
+        tokenFile = config.age.secrets."github-runner".path;
+        name = "builder";
+        replace = true;
+        extraLabels = [ "builder" ];
+        noDefaultLabels = true;
+        user = "github-runner";
+        extraPackages = with pkgs; [
+          curl
+          docker
+          docker-compose
+          gawk
+          gh
+          hostname-debian
+          nodejs_24
+          openssl
+          procps
+          wget
+        ];
+        nodeRuntimes = [
+          "node24"
+        ];
+        serviceOverrides = githubRunner;
+      };
+      chromium-android-desktop = {
+        enable = true;
+        url = "https://github.com/spotdemo4/chromium-android-desktop";
+        tokenFile = config.age.secrets."github-runner".path;
+        name = "builder";
+        replace = true;
+        extraLabels = [ "builder" ];
+        noDefaultLabels = true;
+        user = "github-runner";
+        workDir = "/chromium";
+        extraPackages = with pkgs; [
+          curl
+          docker
+          docker-compose
+          gawk
+          gh
+          hostname-debian
+          nodejs_24
+          openssl
+          procps
+          wget
+        ];
+        nodeRuntimes = [
+          "node24"
+        ];
+        serviceOverrides = githubRunner;
+      };
     };
   };
 
@@ -170,23 +227,34 @@ in
     users.trev.imports = [ ./home-manager.nix ];
   };
 
-  virtualisation.podman = {
-    enable = true;
-    autoPrune = {
+  virtualisation = {
+    podman = {
       enable = true;
-      flags = [ "--all" ];
+      autoPrune = {
+        enable = true;
+        flags = [ "--all" ];
+      };
     };
-  };
-  virtualisation.quadlet = {
-    autoEscape = true;
-    autoUpdate.enable = true;
+    quadlet = {
+      autoEscape = true;
+      autoUpdate.enable = true;
+    };
+
+    # Docker
+    docker = {
+      enable = true;
+      autoPrune = {
+        enable = true;
+        flags = [ "--all" ];
+      };
+    };
   };
 
   trev = {
     niks3.enable = true;
     update = {
       enable = true;
-      hostname = hostname;
+      inherit hostname;
       user = "trev";
     };
   };
@@ -200,119 +268,60 @@ in
   nixpkgs.config.allowUnfree = true;
   system.stateVersion = "24.05";
 
-  # make sure nix can't use too much memory when building
-  systemd.services.nix-daemon.serviceConfig = {
-    MemoryHigh = "10G";
-    CPUWeight = 20;
-    Slice = "system-runner-shared.slice";
-  };
-
-  # The rarely used runners (GitHub, spindle, Gitea) and nix-daemon, which runs the GitHub
-  # jobs' builds and remote builds, share every CPU at idle priority: they only get time
-  # the Forgejo jobs, pinned to their own cores in containers.nix, leave unused.
-  # The "system-" prefix nests the slice under system.slice, so its IO caps still apply.
-  systemd.slices.system-runner-shared.sliceConfig.CPUWeight = "idle";
-  systemd.services.spindle.serviceConfig.Slice = "system-runner-shared.slice";
-
-  # cap disk IO so builds don't starve the other containers on the hypervisor's nvme
-  # "/" resolves to the rootfs block device at runtime; everything heavy runs under system.slice
-  systemd.slices.system.sliceConfig = {
-    IOReadBandwidthMax = "/ 200M";
-    IOWriteBandwidthMax = "/ 150M";
-    IOReadIOPSMax = "/ 8000";
-  };
-
-  # Github runners
-  age.secrets."github-runner".file = self + /secrets/github-runner.age;
-  services.github-runners = {
-    zig-template = {
-      enable = true;
-      url = "https://github.com/spotdemo4/zig-template";
-      tokenFile = config.age.secrets."github-runner".path;
-      name = "builder";
-      replace = true;
-      extraLabels = [ "builder" ];
-      noDefaultLabels = true;
-      user = "github-runner";
-      extraPackages = with pkgs; [
-        curl
-        docker
-        docker-compose
-        gawk
-        gh
-        hostname-debian
-        nodejs_24
-        openssl
-        procps
-        wget
-      ];
-      nodeRuntimes = [
-        "node24"
-      ];
-      serviceOverrides = githubRunner;
+  systemd = {
+    # make sure nix can't use too much memory when building
+    services.nix-daemon.serviceConfig = {
+      MemoryHigh = "10G";
+      CPUWeight = 20;
+      Slice = "system-runner-shared.slice";
     };
-    chromium-android-desktop = {
-      enable = true;
-      url = "https://github.com/spotdemo4/chromium-android-desktop";
-      tokenFile = config.age.secrets."github-runner".path;
-      name = "builder";
-      replace = true;
-      extraLabels = [ "builder" ];
-      noDefaultLabels = true;
-      user = "github-runner";
-      workDir = "/chromium";
-      extraPackages = with pkgs; [
-        curl
-        docker
-        docker-compose
-        gawk
-        gh
-        hostname-debian
-        nodejs_24
-        openssl
-        procps
-        wget
-      ];
-      nodeRuntimes = [
-        "node24"
-      ];
-      serviceOverrides = githubRunner;
+
+    # The rarely used runners (GitHub, spindle, Gitea) and nix-daemon, which runs the GitHub
+    # jobs' builds and remote builds, share every CPU at idle priority: they only get time
+    # the Forgejo jobs, pinned to their own cores in containers.nix, leave unused.
+    # The "system-" prefix nests the slice under system.slice, so its IO caps still apply.
+    slices.system-runner-shared.sliceConfig.CPUWeight = "idle";
+    services.spindle.serviceConfig.Slice = "system-runner-shared.slice";
+
+    # cap disk IO so builds don't starve the other containers on the hypervisor's nvme
+    # "/" resolves to the rootfs block device at runtime; everything heavy runs under system.slice
+    slices.system.sliceConfig = {
+      IOReadBandwidthMax = "/ 200M";
+      IOWriteBandwidthMax = "/ 150M";
+      IOReadIOPSMax = "/ 8000";
     };
+
+    # LXC: /proc/sys is ro (ConditionPathIsReadWrite=/proc/sys fails) but
+    # lxc 7.0.0+ (lxc#4673) allows mount fstype=binfmt_misc RW even with ro /proc/sys
+    # autofs automount is unsupported in unpriv LXC - use direct mount
+    units."proc-sys-fs-binfmt_misc.automount" = {
+      overrideStrategy = "asDropin";
+      text = ''
+        [Unit]
+        ConditionPathIsReadWrite=
+      '';
+      enable = false;
+    };
+    mounts = [
+      {
+        what = "binfmt_misc";
+        where = "/proc/sys/fs/binfmt_misc";
+        type = "binfmt_misc";
+        wantedBy = [ "sysinit.target" ];
+      }
+    ];
   };
 
-  # Runner registration tokens
-  age.secrets."forgejo-runner".file = self + /secrets/forgejo-runner.age;
-  age.secrets."quanta-runner".file = self + /secrets/quanta-runner.age;
+  age.secrets = {
+    # Github runners
+    "github-runner".file = self + /secrets/github-runner.age;
+
+    # Runner registration tokens
+    "forgejo-runner".file = self + /secrets/forgejo-runner.age;
+    "quanta-runner".file = self + /secrets/quanta-runner.age;
+  };
 
   boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
   boot.binfmt.preferStaticEmulators = true;
 
-  # LXC: /proc/sys is ro (ConditionPathIsReadWrite=/proc/sys fails) but
-  # lxc 7.0.0+ (lxc#4673) allows mount fstype=binfmt_misc RW even with ro /proc/sys
-  # autofs automount is unsupported in unpriv LXC - use direct mount
-  systemd.units."proc-sys-fs-binfmt_misc.automount" = {
-    overrideStrategy = "asDropin";
-    text = ''
-      [Unit]
-      ConditionPathIsReadWrite=
-    '';
-    enable = false;
-  };
-  systemd.mounts = [
-    {
-      what = "binfmt_misc";
-      where = "/proc/sys/fs/binfmt_misc";
-      type = "binfmt_misc";
-      wantedBy = [ "sysinit.target" ];
-    }
-  ];
-
-  # Docker
-  virtualisation.docker = {
-    enable = true;
-    autoPrune = {
-      enable = true;
-      flags = [ "--all" ];
-    };
-  };
 }

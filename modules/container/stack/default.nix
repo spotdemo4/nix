@@ -91,7 +91,7 @@ in
       containers.stack.unitConfig = certificateWatch.unitConfig;
 
       containers.stack.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         user = "65532";
         group = "65532";

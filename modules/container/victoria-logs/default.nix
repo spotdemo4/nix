@@ -66,12 +66,12 @@ in
 
     virtualisation.quadlet = {
       containers.victoria-logs.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         volumes = [
           "${volumes.${cfg.volumeName}.ref}:/victoria-logs-data"
         ];
-        publishPorts = cfg.publishPorts;
+        inherit (cfg) publishPorts;
         networks = [
           networks.${cfg.networkName}.ref
         ];

@@ -47,7 +47,7 @@ in
     ];
 
     virtualisation.quadlet.containers.json-exporter.containerConfig = {
-      image = cfg.image;
+      inherit (cfg) image;
       pull = "missing";
       volumes = [
         "${configFile}:/json-exporter.yaml"

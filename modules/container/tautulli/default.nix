@@ -76,7 +76,7 @@ in
 
     virtualisation.quadlet = {
       containers.tautulli.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         environments = {
           PUID = toString cfg.uid;
@@ -85,7 +85,7 @@ in
         };
         volumes = [ "${volumes.tautulli.ref}:/config" ];
         publishPorts = [ "${toString cfg.port}:8181" ];
-        networks = cfg.networks;
+        inherit (cfg) networks;
       };
 
       volumes.tautulli = { };

@@ -13,25 +13,32 @@
     (modulesPath + "/installer/scan/not-detected.nix")
   ];
 
-  boot.initrd.availableKernelModules = [
-    "xhci_pci"
-    "ahci"
-    "nvme"
-    "usbhid"
-    "usb_storage"
-    "sd_mod"
-  ];
-  boot.initrd.kernelModules = [ ];
-  boot.kernelModules = [
-    "kvm-amd"
-    "nct6775"
-  ];
-  boot.kernelParams = [
-    # Use xe driver for Intel Arc GPU
-    # "i915.force_probe=!56a0"
-    # "xe.force_probe=56a0"
-  ];
-  boot.extraModulePackages = [ ];
+  boot = {
+    initrd = {
+      availableKernelModules = [
+        "xhci_pci"
+        "ahci"
+        "nvme"
+        "usbhid"
+        "usb_storage"
+        "sd_mod"
+      ];
+      kernelModules = [ ];
+
+      luks.devices."luks-c3f44b09-efa0-4497-b89b-0da9b468786c".device =
+        "/dev/disk/by-uuid/c3f44b09-efa0-4497-b89b-0da9b468786c";
+    };
+    kernelModules = [
+      "kvm-amd"
+      "nct6775"
+    ];
+    kernelParams = [
+      # Use xe driver for Intel Arc GPU
+      # "i915.force_probe=!56a0"
+      # "xe.force_probe=56a0"
+    ];
+    extraModulePackages = [ ];
+  };
 
   hardware.graphics = {
     enable = true;
@@ -45,9 +52,6 @@
     device = "/dev/disk/by-uuid/34c3d73a-b07b-4715-acca-e1f0235cd7f6";
     fsType = "ext4";
   };
-
-  boot.initrd.luks.devices."luks-c3f44b09-efa0-4497-b89b-0da9b468786c".device =
-    "/dev/disk/by-uuid/c3f44b09-efa0-4497-b89b-0da9b468786c";
 
   fileSystems."/boot" = {
     device = "/dev/disk/by-uuid/3AD8-8C7B";

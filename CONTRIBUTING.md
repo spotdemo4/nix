@@ -28,9 +28,10 @@ nix fmt
 nix flake check
 ```
 
-with [deadnix](https://github.com/astro/deadnix):
+with [statix](https://github.com/oppiliappan/statix) and [deadnix](https://github.com/astro/deadnix):
 
 ```sh
+statix check
 deadnix
 ```
 

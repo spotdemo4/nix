@@ -302,21 +302,25 @@ in
 
     age.secrets.cliproxyapi.file = self + /secrets/cliproxyapi.age;
 
-    home.packages = [
-      claudeAgentAcpPackage
-      claudeLocalPackage
-      claudePackage
-    ];
+    home = {
+      packages = [
+        claudeAgentAcpPackage
+        claudeLocalPackage
+        claudePackage
+      ];
 
-    # Not programs.claude-code.plugins: it links each top-level entry separately,
-    # and Claude Code refuses a hooks module that resolves outside the plugin's
-    # own directory. One link to the whole package keeps the hooks inside it.
-    home.file."${config.programs.claude-code.configDir}/skills/nix-progress".source =
-      inputs.nix-progress.packages.${pkgs.stdenv.hostPlatform.system}.default;
-    home.file."${config.programs.claude-code.configDir}/skills/unstuck".source =
-      inputs.claude-unstuck.packages.${pkgs.stdenv.hostPlatform.system}.default;
-    home.file."${config.programs.claude-code.configDir}/skills/caffeine".source =
-      inputs.claude-caffeine.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      file = {
+        # Not programs.claude-code.plugins: it links each top-level entry separately,
+        # and Claude Code refuses a hooks module that resolves outside the plugin's
+        # own directory. One link to the whole package keeps the hooks inside it.
+        "${config.programs.claude-code.configDir}/skills/nix-progress".source =
+          inputs.nix-progress.packages.${pkgs.stdenv.hostPlatform.system}.default;
+        "${config.programs.claude-code.configDir}/skills/unstuck".source =
+          inputs.claude-unstuck.packages.${pkgs.stdenv.hostPlatform.system}.default;
+        "${config.programs.claude-code.configDir}/skills/caffeine".source =
+          inputs.claude-caffeine.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      };
+    };
 
     programs.claude-code = {
       enable = true;

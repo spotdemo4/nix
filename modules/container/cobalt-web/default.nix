@@ -65,7 +65,7 @@ in
     ];
 
     virtualisation.quadlet.containers.cobalt-web.containerConfig = mkContainer {
-      image = cfg.image;
+      inherit (cfg) image;
       pull = "missing";
       environments = {
         WEB_DEFAULT_API = cfg.defaultApiUrl;

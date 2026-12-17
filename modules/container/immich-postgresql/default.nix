@@ -80,14 +80,14 @@ in
 
     virtualisation.quadlet = {
       containers.${cfg.containerName}.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         healthCmd = "pg_isready -U ${cfg.username} -d ${cfg.database}";
         notify = "healthy";
         volumes = [
           "${volumes.${cfg.volumeName}.ref}:/var/lib/postgresql"
         ];
-        networks = cfg.networks;
+        inherit (cfg) networks;
         environments = {
           POSTGRES_USER = cfg.username;
           POSTGRES_DB = cfg.database;

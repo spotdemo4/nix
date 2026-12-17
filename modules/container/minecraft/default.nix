@@ -102,7 +102,7 @@ in
       secrets.${cfg.curseforgeSecret.ref} = cfg.curseforgeSecret;
 
       containers.minecraft.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         environments = {
           EULA = lib.boolToString cfg.eula;
@@ -122,7 +122,7 @@ in
         volumes = [
           "${volumes.${cfg.volumeName}.ref}:/data"
         ];
-        publishPorts = cfg.publishPorts;
+        inherit (cfg) publishPorts;
       };
 
       volumes.${cfg.volumeName} = { };

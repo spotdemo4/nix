@@ -146,38 +146,40 @@ in
       "workqueue.unbound_cpus=${housekeepingCpus}"
     ];
 
-    # default affinity for PID 1 and everything it forks
-    systemd.settings.Manager.CPUAffinity = housekeepingCpus;
+    systemd = {
+      # default affinity for PID 1 and everything it forks
+      settings.Manager.CPUAffinity = housekeepingCpus;
 
-    systemd.services.resctrl-setup = {
-      description = "Partition the L3 cache between CPU cores";
-      wantedBy = [ "multi-user.target" ];
-      after = [ "local-fs.target" ];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        ExecStart = lib.getExe resctrlSetup;
+      services.resctrl-setup = {
+        description = "Partition the L3 cache between CPU cores";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "local-fs.target" ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = lib.getExe resctrlSetup;
+        };
       };
+
+      tmpfiles.settings."10-bench" = {
+        "/sys/devices/system/cpu/cpufreq/boost".w.argument = "0";
+
+        # not sticky, so fs.protected_regular doesn't block opening other users' lock files
+        ${lockDir}.d.mode = "0755";
+      }
+      //
+        lib.genAttrs
+          (
+            [
+              "${lockDir}/allocation.lock"
+              "${lockDir}/demand.lock"
+            ]
+            ++ map lockFile benchCores
+          )
+          (_: {
+            f.mode = "0666";
+          });
     };
-
-    systemd.tmpfiles.settings."10-bench" = {
-      "/sys/devices/system/cpu/cpufreq/boost".w.argument = "0";
-
-      # not sticky, so fs.protected_regular doesn't block opening other users' lock files
-      ${lockDir}.d.mode = "0755";
-    }
-    //
-      lib.genAttrs
-        (
-          [
-            "${lockDir}/allocation.lock"
-            "${lockDir}/demand.lock"
-          ]
-          ++ map lockFile benchCores
-        )
-        (_: {
-          f.mode = "0666";
-        });
 
     environment.systemPackages = [ benchRun ];
 

@@ -63,8 +63,8 @@ in
                 description = "Podman secret reference containing the database password.";
               };
 
-              networks = networks;
-              publishPorts = publishPorts;
+              inherit networks;
+              inherit publishPorts;
 
               volumeName = mkOption {
                 type = types.str;
@@ -98,7 +98,7 @@ in
           _: instance:
           nameValuePair instance.ref {
             containerConfig = mkContainer {
-              image = instance.image;
+              inherit (instance) image;
               pull = "missing";
               healthCmd = "pg_isready -U ${instance.username} -d ${instance.database}";
               notify = "healthy";
@@ -115,8 +115,8 @@ in
                 type = "env";
                 target = "POSTGRES_PASSWORD";
               };
-              networks = instance.networks;
-              publishPorts = instance.publishPorts;
+              inherit (instance) networks;
+              inherit (instance) publishPorts;
             };
           }
         ) enabledInstances;

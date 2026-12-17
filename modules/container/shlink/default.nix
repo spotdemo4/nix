@@ -111,7 +111,7 @@ in
 
       containers.shlink = {
         containerConfig = mkContainer {
-          image = cfg.image;
+          inherit (cfg) image;
           pull = "missing";
           secrets = [
             {

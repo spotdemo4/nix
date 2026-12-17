@@ -127,7 +127,7 @@ in
 
       containers = {
         shields.containerConfig = mkContainer {
-          image = cfg.image;
+          inherit (cfg) image;
           pull = "missing";
           environments = {
             PORT = "8080";

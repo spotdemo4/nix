@@ -90,7 +90,7 @@ in
 
     virtualisation.quadlet = {
       containers.bazarr.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         environments = {
           PUID = toString cfg.uid;
@@ -102,7 +102,7 @@ in
           "${cfg.poolPath}:/pool"
         ];
         publishPorts = [ "${toString cfg.port}:6767" ];
-        networks = cfg.networks;
+        inherit (cfg) networks;
       };
 
       volumes.bazarr = { };

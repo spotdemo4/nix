@@ -143,10 +143,10 @@ in
       };
 
       containers.discord-embedder.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         user = "${toString cfg.uid}:${toString cfg.gid}";
-        devices = cfg.devices;
+        inherit (cfg) devices;
         environments = {
           DISCORD_APPLICATION_ID = cfg.discordApplicationId;
           DISCORD_CHANNEL_IDS = cfg.discordChannelIds;

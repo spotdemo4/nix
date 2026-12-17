@@ -89,15 +89,19 @@ in
     trev.trev-mono
   ];
 
-  boot.loader = {
-    systemd-boot.enable = true;
-    timeout = 10;
-    efi.canTouchEfiVariables = true;
+  boot = {
+    loader = {
+      systemd-boot.enable = true;
+      timeout = 10;
+      efi.canTouchEfiVariables = true;
+    };
+    kernelPackages = pkgs.linuxPackages_latest;
+    # /tmp is on the root disk, so result links left there (e.g. by interrupted
+    # nixos-rebuilds) would otherwise keep their closures alive across reboots
+    tmp.cleanOnBoot = true;
+    # zram has no seek cost, so reading ahead of the page that faulted only wastes time
+    kernel.sysctl."vm.page-cluster" = 0;
   };
-  boot.kernelPackages = pkgs.linuxPackages_latest;
-  # /tmp is on the root disk, so result links left there (e.g. by interrupted
-  # nixos-rebuilds) would otherwise keep their closures alive across reboots
-  boot.tmp.cleanOnBoot = true;
 
   # Compressed swap in RAM, so running out of memory (e.g. a nix build running hundreds of
   # compilers at once) slows the desktop down instead of the kernel OOM-killing the session.
@@ -110,8 +114,6 @@ in
     algorithm = "zstd";
     memoryPercent = 100;
   };
-  # zram has no seek cost, so reading ahead of the page that faulted only wastes time
-  boot.kernel.sysctl."vm.page-cluster" = 0;
 
   catppuccin = {
     enable = true;
@@ -189,7 +191,7 @@ in
       enable = true;
       trustedInterfaces = [ "tailscale0" ];
     };
-    hosts = lan.hosts;
+    inherit (lan) hosts;
     nameservers = [
       "1.1.1.1"
       "9.9.9.9"
@@ -388,7 +390,7 @@ in
     niks3.enable = true;
     update = {
       enable = true;
-      hostname = hostname;
+      inherit hostname;
       user = "trev";
       idle.enable = true;
       session.enable = true;

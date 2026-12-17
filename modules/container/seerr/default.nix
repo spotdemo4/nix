@@ -86,7 +86,7 @@ in
 
     virtualisation.quadlet = {
       containers.seerr.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         environments = {
           LOG_LEVEL = cfg.logLevel;
@@ -94,7 +94,7 @@ in
         };
         volumes = [ "${volumes.seerr.ref}:/app/config" ];
         publishPorts = [ "${toString cfg.port}:5055" ];
-        networks = cfg.networks;
+        inherit (cfg) networks;
       };
 
       volumes.seerr = { };

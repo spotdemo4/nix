@@ -142,7 +142,7 @@ in
     timeServers = [ "ntp-01.jeffgeerling.com" ];
     networkmanager.enable = true;
     firewall.enable = false;
-    hosts = lan.hosts;
+    inherit (lan) hosts;
     nameservers = [
       "1.1.1.1"
       "9.9.9.9"
@@ -319,7 +319,7 @@ in
     niks3.enable = true;
     update = {
       enable = true;
-      hostname = hostname;
+      inherit hostname;
       user = "trev";
       idle.enable = true;
       session.enable = true;

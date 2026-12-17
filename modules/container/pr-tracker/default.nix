@@ -110,7 +110,7 @@ in
       containers.pr-tracker.unitConfig = certificateWatch.unitConfig;
 
       containers.pr-tracker.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         user = "65532";
         group = "65532";

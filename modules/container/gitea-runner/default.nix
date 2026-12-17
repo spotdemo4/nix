@@ -82,7 +82,7 @@ in
               };
 
               settings = mkOption {
-                type = settingsFormat.type;
+                inherit (settingsFormat) type;
                 default = { };
                 description = "Additional Gitea runner configuration.";
               };
@@ -93,7 +93,7 @@ in
                 description = "Host rootful Docker socket exposed to the runner.";
               };
 
-              networks = networks;
+              inherit networks;
 
               volumeName = mkOption {
                 type = types.str;
@@ -161,7 +161,7 @@ in
           in
           nameValuePair instance.ref {
             containerConfig = mkContainer {
-              image = instance.image;
+              inherit (instance) image;
               pull = "missing";
               environments = {
                 CONFIG_FILE = "/config.yaml";
@@ -176,7 +176,7 @@ in
                 "${configFile}:/config.yaml:ro"
                 "${volumes.${instance.volumeName}.ref}:/data"
               ];
-              networks = instance.networks;
+              inherit (instance) networks;
               workdir = "/data";
             };
 

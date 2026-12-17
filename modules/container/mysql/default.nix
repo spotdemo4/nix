@@ -59,8 +59,8 @@ in
                 description = "Podman secret reference containing the database password.";
               };
 
-              networks = networks;
-              publishPorts = publishPorts;
+              inherit networks;
+              inherit publishPorts;
 
               volumeName = mkOption {
                 type = types.str;
@@ -86,7 +86,7 @@ in
         _: instance:
         nameValuePair instance.ref {
           containerConfig = mkContainer {
-            image = instance.image;
+            inherit (instance) image;
             pull = "missing";
             healthCmd = "mysqladmin ping -h localhost";
             notify = "healthy";
@@ -109,8 +109,8 @@ in
                 target = "MYSQL_ROOT_PASSWORD";
               }
             ];
-            networks = instance.networks;
-            publishPorts = instance.publishPorts;
+            inherit (instance) networks;
+            inherit (instance) publishPorts;
           };
         }
       ) enabledInstances;

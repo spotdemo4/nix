@@ -29,7 +29,7 @@ in
   config = lib.mkIf cfg.enable {
     programs.t3code = {
       enable = true;
-      package = cfg.package;
+      inherit (cfg) package;
     };
 
     systemd.user.services.t3code = {

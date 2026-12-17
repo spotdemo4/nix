@@ -93,7 +93,7 @@ in
       secrets.${cfg.quackTokenSecret.ref} = cfg.quackTokenSecret;
 
       containers.duckmetrics.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         user = "65532";
         group = "65532";
@@ -103,7 +103,7 @@ in
           "${volumes.${cfg.volumeName}.ref}:/data:U"
           "${prometheusConfigFile}:/prometheus.yaml:ro"
         ];
-        publishPorts = cfg.publishPorts;
+        inherit (cfg) publishPorts;
         networks = [
           networks.${cfg.networkName}.ref
         ];

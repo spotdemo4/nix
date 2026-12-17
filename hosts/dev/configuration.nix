@@ -221,7 +221,7 @@ in
     niks3.enable = true;
     update = {
       enable = true;
-      hostname = hostname;
+      inherit hostname;
       user = "trev";
     };
   };

@@ -29,7 +29,7 @@ let
     enable = false;
     ref = "gluetun-qbittorrent";
   } gluetunConfig;
-  gluetunContainer = lib.attrByPath [ gluetun.ref ] { ref = gluetun.ref; } containers;
+  gluetunContainer = lib.attrByPath [ gluetun.ref ] { inherit (gluetun) ref; } containers;
 in
 {
   options.trev.containers.qbittorrent = {
@@ -102,7 +102,7 @@ in
 
       containers.qbittorrent = {
         containerConfig = mkContainer {
-          image = cfg.image;
+          inherit (cfg) image;
           pull = "missing";
           environments = {
             PUID = toString cfg.uid;

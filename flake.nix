@@ -331,9 +331,11 @@
             root = ./.;
             filter = file: file.hasExt "nix";
             packages = with pkgs; [
+              statix
               deadnix
             ];
             script = ''
+              statix check .
               deadnix --fail .
             '';
           };
@@ -498,7 +500,7 @@
           ];
         };
 
-        schemas = trevpkgs.schemas;
+        inherit (trevpkgs) schemas;
       }
     );
 }

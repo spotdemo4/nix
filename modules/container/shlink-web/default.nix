@@ -70,7 +70,7 @@ in
 
     virtualisation.quadlet.containers.shlink-web = {
       containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         secrets = [
           {

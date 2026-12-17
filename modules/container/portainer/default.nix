@@ -66,7 +66,7 @@ in
     virtualisation.quadlet = {
       containers.portainer = {
         containerConfig = mkContainer {
-          image = cfg.image;
+          inherit (cfg) image;
           pull = "missing";
           volumes = [
             "${cfg.podmanSocket}:/var/run/docker.sock"

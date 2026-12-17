@@ -101,7 +101,7 @@ in
       };
 
       containers.unpackerr.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         user = "${toString cfg.uid}:${toString cfg.gid}";
         secrets = [
@@ -122,7 +122,7 @@ in
           UN_SONARR_0_URL = cfg.sonarrUrl;
         };
         volumes = [ "${cfg.poolPath}:/pool" ];
-        networks = cfg.networks;
+        inherit (cfg) networks;
       };
     };
   };

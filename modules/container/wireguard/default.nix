@@ -32,7 +32,7 @@ in
 
   config = mkIf cfg.enable {
     virtualisation.quadlet.containers.wireguard.containerConfig = mkContainer {
-      image = cfg.image;
+      inherit (cfg) image;
       pull = "missing";
       addCapabilities = [ "NET_ADMIN" ];
       environments = {

@@ -84,24 +84,26 @@
   };
   programs.zsh.enable = true;
 
-  services.cadvisor = {
-    enable = true;
-    port = 8069;
-    listenAddress = "0.0.0.0";
-  };
-  services.openssh = {
-    enable = true;
-    ports = [ 22 ];
-    settings = {
-      PasswordAuthentication = false;
-      KbdInteractiveAuthentication = false;
+  services = {
+    cadvisor = {
+      enable = true;
+      port = 8069;
+      listenAddress = "0.0.0.0";
     };
-  };
-  services.journald.upload = {
-    enable = true;
-    settings.Upload = {
-      URL = "http://10.10.10.109:19532";
-      Compression = "no";
+    openssh = {
+      enable = true;
+      ports = [ 22 ];
+      settings = {
+        PasswordAuthentication = false;
+        KbdInteractiveAuthentication = false;
+      };
+    };
+    journald.upload = {
+      enable = true;
+      settings.Upload = {
+        URL = "http://10.10.10.109:19532";
+        Compression = "no";
+      };
     };
   };
 
@@ -143,7 +145,7 @@
 
   trev.update = {
     enable = true;
-    hostname = hostname;
+    inherit hostname;
     user = "trev";
   };
 

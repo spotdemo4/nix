@@ -46,12 +46,12 @@ in
 
   config = mkIf cfg.enable {
     virtualisation.quadlet.containers."intel-gpu-exporter-${cfg.card}".containerConfig = {
-      image = cfg.image;
+      inherit (cfg) image;
       pull = "missing";
       environments = {
         DEVICE = "drm:/dev/dri/${cfg.card}";
       };
-      publishPorts = cfg.publishPorts;
+      inherit (cfg) publishPorts;
       devices = [
         "/dev/dri/${cfg.card}:/dev/dri/${cfg.card}"
         "/dev/dri/${cfg.render}:/dev/dri/${cfg.render}"

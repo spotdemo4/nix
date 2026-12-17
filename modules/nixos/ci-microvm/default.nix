@@ -421,67 +421,69 @@ in
       groups.${user} = { };
     };
 
-    # Slots nest under a parent slice when their prefix names one, such as ci- in ci.slice
-    systemd.slices = lib.listToAttrs (
-      map (
-        { slot, cpus }:
-        lib.nameValuePair (slice slot) {
-          sliceConfig = {
-            MemoryMax = cfg.slotMemory;
-            MemorySwapMax = 0;
-          }
-          // lib.optionalAttrs (cpus != null) { AllowedCPUs = cpus; };
-        }
-      ) slots
-    );
-
-    # the workers claim jobs here, so two of them don't start a VM for the same one
-    systemd.tmpfiles.rules = [ "d ${claims} 0700 root root 1d" ];
-
-    systemd.services =
-      lib.listToAttrs (
+    systemd = {
+      # Slots nest under a parent slice when their prefix names one, such as ci- in ci.slice
+      slices = lib.listToAttrs (
         map (
           { slot, cpus }:
-          lib.nameValuePair (unit slot) {
-            description = "CI microVM worker ${toString slot}";
-            wantedBy = [ "multi-user.target" ];
-            wants = [ "network-online.target" ];
-            requires = lib.optional firewallService "ci-microvm-firewall.service";
-            after = [
-              "network-online.target"
-              (if firewallService then "ci-microvm-firewall.service" else "firewall.service")
-            ];
-            environment.SLOT = toString slot;
-            serviceConfig = {
-              Slice = "${slice slot}.slice";
-              ExecStart = lib.getExe (worker {
-                inherit slot cpus;
-              });
-              StateDirectory = "${cfg.stateDirectory}/${toString slot}";
-              StateDirectoryMode = "0700";
-              Restart = "always";
-              RestartSec = 10;
-              # Only the worker gets SIGTERM, and shuts its VM down so the guest's runner can
-              # cancel its job; systemd kills what's left once TimeoutStopSec is up
-              KillMode = "mixed";
-              TimeoutStopSec = 150;
-            };
+          lib.nameValuePair (slice slot) {
+            sliceConfig = {
+              MemoryMax = cfg.slotMemory;
+              MemorySwapMax = 0;
+            }
+            // lib.optionalAttrs (cpus != null) { AllowedCPUs = cpus; };
           }
         ) slots
-      )
-      // lib.optionalAttrs firewallService {
-        ci-microvm-firewall = {
-          description = "Firewall rules for the CI microVMs";
-          wantedBy = [ "multi-user.target" ];
-          path = [ config.networking.firewall.package ];
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
+      );
+
+      # the workers claim jobs here, so two of them don't start a VM for the same one
+      tmpfiles.rules = [ "d ${claims} 0700 root root 1d" ];
+
+      services =
+        lib.listToAttrs (
+          map (
+            { slot, cpus }:
+            lib.nameValuePair (unit slot) {
+              description = "CI microVM worker ${toString slot}";
+              wantedBy = [ "multi-user.target" ];
+              wants = [ "network-online.target" ];
+              requires = lib.optional firewallService "ci-microvm-firewall.service";
+              after = [
+                "network-online.target"
+                (if firewallService then "ci-microvm-firewall.service" else "firewall.service")
+              ];
+              environment.SLOT = toString slot;
+              serviceConfig = {
+                Slice = "${slice slot}.slice";
+                ExecStart = lib.getExe (worker {
+                  inherit slot cpus;
+                });
+                StateDirectory = "${cfg.stateDirectory}/${toString slot}";
+                StateDirectoryMode = "0700";
+                Restart = "always";
+                RestartSec = 10;
+                # Only the worker gets SIGTERM, and shuts its VM down so the guest's runner can
+                # cancel its job; systemd kills what's left once TimeoutStopSec is up
+                KillMode = "mixed";
+                TimeoutStopSec = 150;
+              };
+            }
+          ) slots
+        )
+        // lib.optionalAttrs firewallService {
+          ci-microvm-firewall = {
+            description = "Firewall rules for the CI microVMs";
+            wantedBy = [ "multi-user.target" ];
+            path = [ config.networking.firewall.package ];
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+            };
+            script = firewallStart;
+            preStop = firewallStop;
           };
-          script = firewallStart;
-          preStop = firewallStop;
         };
-      };
+    };
 
     networking = {
       networkmanager.unmanaged = mkIf config.networking.networkmanager.enable [

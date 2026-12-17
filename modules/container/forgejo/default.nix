@@ -94,7 +94,7 @@ in
       };
 
       containers.forgejo.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         volumes = [
           "${volumes.forgejo.ref}:/data"

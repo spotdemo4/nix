@@ -13,25 +13,32 @@
     (modulesPath + "/installer/scan/not-detected.nix")
   ];
 
-  # Add boot option for arch
-  boot.loader.systemd-boot.extraEntries."arch.conf" = ''
-    title Arch Linux
-    linux /vmlinuz-linux
-    initrd /initramfs-linux.img
-    options root=/dev/nvme0n1p4 rw add_efi_memmap
-  '';
+  boot = {
+    # Add boot option for arch
+    loader.systemd-boot.extraEntries."arch.conf" = ''
+      title Arch Linux
+      linux /vmlinuz-linux
+      initrd /initramfs-linux.img
+      options root=/dev/nvme0n1p4 rw add_efi_memmap
+    '';
 
-  boot.initrd.availableKernelModules = [
-    "xhci_pci"
-    "thunderbolt"
-    "nvme"
-    "usb_storage"
-    "usbhid"
-    "sd_mod"
-  ];
-  boot.initrd.kernelModules = [ ];
-  boot.kernelModules = [ "kvm-intel" ];
-  boot.extraModulePackages = [ ];
+    initrd = {
+      availableKernelModules = [
+        "xhci_pci"
+        "thunderbolt"
+        "nvme"
+        "usb_storage"
+        "usbhid"
+        "sd_mod"
+      ];
+      kernelModules = [ ];
+
+      luks.devices."luks-887ce24b-4846-41c5-acc2-9f1c79580fe1".device =
+        "/dev/disk/by-uuid/887ce24b-4846-41c5-acc2-9f1c79580fe1";
+    };
+    kernelModules = [ "kvm-intel" ];
+    extraModulePackages = [ ];
+  };
 
   hardware.graphics = {
     enable = true;
@@ -48,9 +55,6 @@
     device = "/dev/disk/by-uuid/b626872d-bf85-45b6-ab70-b5a7de35e5bc";
     fsType = "ext4";
   };
-
-  boot.initrd.luks.devices."luks-887ce24b-4846-41c5-acc2-9f1c79580fe1".device =
-    "/dev/disk/by-uuid/887ce24b-4846-41c5-acc2-9f1c79580fe1";
 
   fileSystems."/boot" = {
     device = "/dev/disk/by-uuid/F48E-D536";

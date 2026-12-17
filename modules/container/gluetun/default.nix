@@ -60,7 +60,7 @@ in
                 };
               };
 
-              networks = networks;
+              inherit networks;
 
               secret = mkOption {
                 type = secretType;
@@ -91,7 +91,7 @@ in
         _: instance:
         nameValuePair instance.ref {
           containerConfig = mkContainer {
-            image = instance.image;
+            inherit (instance) image;
             pull = "missing";
             devices = [
               "/dev/net/tun:/dev/net/tun"
@@ -111,8 +111,8 @@ in
                 target = "WIREGUARD_PRIVATE_KEY";
               }
             ];
-            networks = instance.networks;
-            environments = instance.environments;
+            inherit (instance) networks;
+            inherit (instance) environments;
             publishPorts = instance.ports;
           };
         }

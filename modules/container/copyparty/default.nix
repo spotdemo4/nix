@@ -24,7 +24,7 @@ let
 
   accounts = "/accounts.conf";
   configFile = pkgs.replaceVars ./copyparty.conf {
-    accounts = accounts;
+    inherit accounts;
     gateway = (import (self + /lib/lan)).addresses.gateway;
   };
 in
@@ -83,7 +83,7 @@ in
       secrets.${cfg.accountsSecret.ref} = cfg.accountsSecret;
 
       containers.copyparty.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         user = "${toString cfg.userId}:${toString cfg.groupId}";
         secrets = [

@@ -71,7 +71,7 @@ in
 
     virtualisation.quadlet = {
       containers.monerod.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         volumes = [
           "${cfg.dataDir}:/home/monero"

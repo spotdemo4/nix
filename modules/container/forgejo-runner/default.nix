@@ -150,7 +150,7 @@ in
               };
 
               settings = mkOption {
-                type = settingsFormat.type;
+                inherit (settingsFormat) type;
                 default = { };
                 description = "Additional Forgejo runner configuration.";
               };
@@ -161,7 +161,7 @@ in
                 description = "Host rootful Docker socket exposed to the runner.";
               };
 
-              networks = networks;
+              inherit networks;
 
               volumeName = mkOption {
                 type = types.str;
@@ -247,7 +247,7 @@ in
           in
           nameValuePair instance.ref {
             containerConfig = mkContainer {
-              image = instance.image;
+              inherit (instance) image;
               pull = "missing";
               entrypoint = "/bin/sh";
               exec = [ "/entrypoint.sh" ];
@@ -265,7 +265,7 @@ in
                 "${volumes.${instance.volumeName}.ref}:/data"
               ]
               ++ optional cache.enable "${cacheSecretFile}:/cache-secret:ro";
-              networks = instance.networks;
+              inherit (instance) networks;
               user = "0";
               workdir = "/data";
             };
@@ -308,7 +308,7 @@ in
       virtualisation.quadlet = {
         containers.${cacheRef} = {
           containerConfig = mkContainer {
-            image = cache.image;
+            inherit (cache) image;
             pull = "missing";
             entrypoint = "/bin/forgejo-runner";
             exec = [

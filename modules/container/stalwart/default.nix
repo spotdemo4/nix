@@ -51,7 +51,7 @@ in
 
     virtualisation.quadlet = {
       containers.stalwart.containerConfig = mkContainer {
-        image = cfg.image;
+        inherit (cfg) image;
         pull = "missing";
         # The 1.0 store was migrated from 0.16 with stalwart-migrate into new
         # volumes; its config.json names /var/lib/stalwart-v1.
