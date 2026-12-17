@@ -15,12 +15,18 @@ let
     types
     ;
   inherit (import (self + /lib/container) { inherit lib; })
+    mkCertificateWatch
     mkContainer
     mkImageOption
     secretType
     ;
   inherit (config.virtualisation.quadlet) volumes;
   cfg = config.trev.containers.pr-tracker;
+  certificateWatch = mkCertificateWatch {
+    inherit pkgs;
+    name = "pr-tracker";
+    directory = cfg.certificateDirectory;
+  };
 in
 {
   options.trev.containers.pr-tracker = {
@@ -101,6 +107,8 @@ in
     virtualisation.quadlet = {
       secrets.${cfg.encryptionKeySecret.ref} = cfg.encryptionKeySecret;
 
+      containers.pr-tracker.unitConfig = certificateWatch.unitConfig;
+
       containers.pr-tracker.containerConfig = mkContainer {
         image = cfg.image;
         pull = "missing";
@@ -139,21 +147,6 @@ in
       volumes.${cfg.volumeName} = { };
     };
 
-    # The server only reads its certificate at startup. The gateway writes
-    # key.pem after cert.pem when it renews them, so a change to key.pem means
-    # both are new.
-    systemd.paths.pr-tracker-certificate = {
-      description = "Watch the pr-tracker certificate for renewals";
-      wantedBy = [ "multi-user.target" ];
-      pathConfig.PathChanged = "${cfg.certificateDirectory}/key.pem";
-    };
-
-    systemd.services.pr-tracker-certificate = {
-      description = "Restart pr-tracker to load its renewed certificate";
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = "${lib.getExe' pkgs.systemd "systemctl"} try-restart pr-tracker.service";
-      };
-    };
+    systemd = { inherit (certificateWatch) paths services; };
   };
 }

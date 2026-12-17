@@ -14,11 +14,17 @@ let
     types
     ;
   inherit (import (self + /lib/container) { inherit lib; })
+    mkCertificateWatch
     mkContainer
     mkImageOption
     ;
   inherit (config.virtualisation.quadlet) volumes;
   cfg = config.trev.containers.stack;
+  certificateWatch = mkCertificateWatch {
+    inherit pkgs;
+    name = "stack";
+    directory = cfg.certificateDirectory;
+  };
 in
 {
   options.trev.containers.stack = {
@@ -82,6 +88,8 @@ in
     };
 
     virtualisation.quadlet = {
+      containers.stack.unitConfig = certificateWatch.unitConfig;
+
       containers.stack.containerConfig = mkContainer {
         image = cfg.image;
         pull = "missing";
@@ -112,21 +120,6 @@ in
       volumes.${cfg.volumeName} = { };
     };
 
-    # The server only reads its certificate at startup. The gateway writes
-    # key.pem after cert.pem when it renews them, so a change to key.pem means
-    # both are new.
-    systemd.paths.stack-certificate = {
-      description = "Watch the TrevStack certificate for renewals";
-      wantedBy = [ "multi-user.target" ];
-      pathConfig.PathChanged = "${cfg.certificateDirectory}/key.pem";
-    };
-
-    systemd.services.stack-certificate = {
-      description = "Restart TrevStack to load its renewed certificate";
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = "${lib.getExe' pkgs.systemd "systemctl"} try-restart stack.service";
-      };
-    };
+    systemd = { inherit (certificateWatch) paths services; };
   };
 }
