@@ -64,10 +64,11 @@ let
 
         bench-run -- hyperfine './old' './new'   pin to 1 free core (both SMT threads)
         bench-run -c 4 -- cargo bench            reserve 4 cores for multi-threaded code
-        bench-run --status                       show which cores are busy, and by what
+        bench-run --status                       show which cores are busy, by what, and the queue
 
       - Cores ${first}-${last} are for benchmarks, each with its own slice of the L3 cache.
-        bench-run waits until enough are free.
+        bench-run waits until enough are free. Waiting benchmarks start in the order they
+        arrived, so a small benchmark waits behind a larger one that arrived first.
       - Everything else, this shell included, runs on core ${toString housekeepingCore} (CPUs ${housekeepingCpus}).
         Use bench-run -c ${toString (lib.length benchCores)} or taskset -c 0-15 for a fast build.
       - Boost is off, so clocks are fixed: compare relative %, not absolute times.
@@ -166,6 +167,14 @@ in
 
         # not sticky, so fs.protected_regular doesn't block opening other users' lock files
         ${lockDir}.d.mode = "0755";
+        # writable by everyone and not sticky, so any user's bench-run can join the queue
+        # and remove entries left behind by another user's waiter that died.
+        #
+        # bench-run trusts local users not to sabotage each other: anyone can already block
+        # every benchmark by holding every core's lock, so the queue can't be protected
+        # from them either. Keeping out untrusted users would take a privileged helper that owns
+        # all of these files. bench-run never runs what these files contain.
+        "${lockDir}/queue".d.mode = "0777";
       }
       //
         lib.genAttrs
@@ -173,6 +182,8 @@ in
             [
               "${lockDir}/allocation.lock"
               "${lockDir}/demand.lock"
+              # numbers waiting benchmarks in arrival order
+              "${lockDir}/ticket"
             ]
             ++ map lockFile benchCores
           )
