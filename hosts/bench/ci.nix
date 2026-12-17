@@ -50,6 +50,8 @@ in
     slots = lib.genList (_: null) workers;
     launcher = "${lib.getExe config.bench.run} --ci --cores ${toString coresPerJob} --";
     vcpus = coresPerJob * 2;
+    # whoever may log into the host may look into its VMs
+    authorizedKeys = config.users.users.trev.openssh.authorizedKeys.keys;
     # The VMs' 3 x 8 GB leave the rest of the host's 28 GB to everything else
     waitWhile = lib.getExe benchmarkWaiting;
     # Sparse, and each keeps at most dataDiskGiB - minFreeGiB between jobs: 3 x 64 GiB of

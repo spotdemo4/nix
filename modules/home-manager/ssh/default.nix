@@ -7,6 +7,19 @@
 let
   cfg = config.trev.programs.ssh;
   lan = import (self + /lib/lan);
+
+  # A CI job's VM, by the name of the runner a job page shows, with ci- in front, through
+  # the host that runs it (modules/nixos/ci-microvm, modules/darwin/ci-vz,
+  # modules/darwin/ci-macos): `ssh ci-desktop-5`. Its host key isn't checked: the Linux VMs
+  # make a new one each boot.
+  ciVM = host: {
+    User = "root";
+    ProxyCommand = "ssh ${host} /run/current-system/sw/bin/ci-ssh-proxy %n";
+    IdentityFile = "/home/trev/.ssh/id_ed25519";
+    StrictHostKeyChecking = "no";
+    UserKnownHostsFile = "/dev/null";
+    LogLevel = "ERROR";
+  };
 in
 {
   options.trev.programs.ssh = {
@@ -60,6 +73,15 @@ in
           HostKeyAlias = "mini";
           User = "trev";
           IdentityFile = "/home/trev/.ssh/id_ed25519";
+        };
+        "ci-builder-*" = ciVM "build";
+        "ci-desktop-*" = ciVM "desktop";
+        "ci-bench-*" = ciVM "bench";
+        "ci-mini-linux-*" = ciVM "mini";
+        # the macOS jobs' VM, of which there's one at a time, and whose jobs run as admin
+        "ci-mini" = ciVM "mini" // {
+          User = "admin";
+          ProxyCommand = "ssh mini /run/current-system/sw/bin/ci-macos-ssh-proxy";
         };
         "windows" = {
           HostName = "10.10.10.104";

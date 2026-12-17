@@ -65,6 +65,8 @@ in
     slicePrefix = "ci-";
     # where the slots' data disks already are
     stateDirectory = "desktop-ci";
+    # whoever may log into the host may look into its VMs
+    authorizedKeys = config.users.users.trev.openssh.authorizedKeys.keys;
     slim = {
       slots = lib.genList (_: ccd1) slimWorkers;
       slotMemory = "${toString slimSlotMemoryMiB}M";

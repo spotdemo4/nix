@@ -5,9 +5,10 @@
 #
 # The host shares two folders, which macOS mounts under /Volumes/My Shared Files:
 # - input, read-only: this script, the runner's one-job registration (runner.json), which the
-#   runner's config (config.json) expects in ~/ci, the handle of the job to take, and the Nix
+#   runner's config (config.json) expects in ~/ci, the handle of the job to take, the Nix
 #   store paths of the runner and the tools jobs get on their PATH (paths), which the image
-#   already has unless they changed.
+#   already has unless they changed, and the SSH keys that may log in (authorized_keys), if
+#   the host lets any.
 # - status: the first line of its status file says `started` once the runner may have used
 #   its registration, then `exit N` with the exit status of `forgejo-runner one-job`.
 #
@@ -35,6 +36,13 @@ done
 if [[ ! -s $input/handle ]]; then
   echo "error: the host passed no job" >&2
   finish
+fi
+
+# First, so a job that hangs while it's set up can be looked at too. The image's SSH server
+# lets no one in otherwise: its build removed its key, and the CI user's password is random.
+if [[ -s $input/authorized_keys ]]; then
+  install -d -m 0700 "$HOME/.ssh"
+  install -m 0600 "$input/authorized_keys" "$HOME/.ssh/authorized_keys"
 fi
 
 # The simulator runtimes' disk images aren't mounted at boot. The first simctl call mounts them

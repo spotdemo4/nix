@@ -169,7 +169,8 @@ fi
 # listed twice, or as Unusable, means the import didn't keep jobs' VMs from losing their
 # simulator. It doesn't fail the build, which may have deleted the old image for room already.
 guest "xcrun simctl runtime list" || true
-# Forget the key, which leaves the guest's SSH server with no way in
+# Forget the key, which leaves the guest's SSH server with no way in, but for the keys that
+# each job's VM may get from the host (./job.sh)
 guest "rm -f ~/.ssh/authorized_keys && sudo shutdown -h now" || true
 wait_vm
 

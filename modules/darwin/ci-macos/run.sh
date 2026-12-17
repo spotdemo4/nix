@@ -6,8 +6,10 @@
 # The VM is a fresh clone of the image, deleted afterwards. It shares two folders with the
 # guest: input/, read-only, with the job script (./job.sh), input.img's registration and
 # handle, the runner's config and the paths of the tools, and status/, which the guest reports
-# in. TART, IMAGE, VCPUS, MEMORY_MIB, CONFIG, PATHS, JOB and START_TIMEOUT (seconds) are set by
-# the Nix wrapper, and SLOT by the worker's agent.
+# in. TART, IMAGE, VCPUS, MEMORY_MIB, CONFIG, PATHS, JOB, START_TIMEOUT (seconds),
+# AUTHORIZED_KEYS (the SSH keys ./job.sh lets in, or empty) and ADDRESS (where the VM's address
+# goes for ci-macos-ssh-proxy, or empty) are set by the Nix wrapper, and SLOT by the worker's
+# agent.
 
 # writeShellApplication sets errexit, but command substitutions drop it without this.
 shopt -s inherit_errexit
@@ -15,6 +17,7 @@ shopt -s inherit_errexit
 name=ci-job-$SLOT
 
 remove_vm() {
+  [[ -z $ADDRESS ]] || rm -f "$ADDRESS"
   "$TART" stop "$name" --timeout 60 >/dev/null 2>&1 || true
   "$TART" delete "$name" >/dev/null 2>&1 || true
 }
@@ -28,6 +31,7 @@ tar -xf input.img -C input
 cp "$CONFIG" input/config.json
 cp "$PATHS" input/paths
 install -m 0755 "$JOB" input/job.sh
+[[ -z $AUTHORIZED_KEYS ]] || cp "$AUTHORIZED_KEYS" input/authorized_keys
 : >status.img
 
 "$TART" clone "$IMAGE" "$name"
@@ -47,6 +51,11 @@ trap stop TERM INT
 started=false
 deadline=$((SECONDS + START_TIMEOUT))
 while kill -0 "$vm" 2>/dev/null; do
+  # The guest gets its address from vmnet's DHCP server a little after it boots
+  if [[ -n $ADDRESS && ! -s $ADDRESS ]] && address=$("$TART" ip "$name" 2>/dev/null) &&
+    [[ -n $address ]]; then
+    printf '%s\n' "$address" >"$ADDRESS.tmp" && mv "$ADDRESS.tmp" "$ADDRESS"
+  fi
   if ! $started; then
     if [[ -s status/status ]]; then
       started=true
@@ -61,5 +70,6 @@ done
 wait "$vm" || true
 
 head -n 1 status/status >status.img 2>/dev/null || true
+[[ -z $ADDRESS ]] || rm -f "$ADDRESS"
 "$TART" delete "$name" >/dev/null 2>&1 || true
 rm -rf input status

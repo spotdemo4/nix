@@ -16,6 +16,9 @@
 #   from then on, so it never learns of the cancel and would run the job to its end. Its
 #   worker shuts the VM down once the runner is gone, and stops it from the host if the guest
 #   doesn't power off, such as when it has frozen.
+# - With authorizedKeys, the VMs run an SSH server on their address, for a look at a job
+#   that seems stuck: `ci-ssh-proxy <slot>` on the host connects to it, for ssh's
+#   ProxyCommand (see modules/home-manager/ssh).
 # - A worker also shuts its VM down when the guest hasn't taken its job within startTimeout,
 #   such as when it couldn't read its disks, which would otherwise hold the worker until
 #   jobTimeout.
@@ -90,6 +93,9 @@ let
   hostAddress = slot: "10.233.${toString slot}.1";
   guestAddress = slot: "10.233.${toString slot}.2";
   tap = slot: "ci-tap${toString slot}";
+  # the VMs' SSH server, off port 22, which jobs may want
+  sshPort = 22022;
+  ssh = cfg.authorizedKeys != [ ];
   dataDiskMiB = pool: pool.dataDiskGiB * 1024;
   # what the VMs may not reach through the host: private networks (the LAN, WireGuard
   # networks, tailnets), link-local addresses, multicast, and the other VMs
@@ -117,6 +123,10 @@ let
         };
         staticNetwork = true;
         runnerEnvs = { };
+        ssh = {
+          inherit (cfg) authorizedKeys;
+          listen = toString sshPort;
+        };
       };
       modules = [
         inputs.microvm.nixosModules.microvm
@@ -224,6 +234,24 @@ let
 
   # lets the VMs reach the host's binary cache, and nothing else of the host
   cacheRule = "-i ci-tap+ -s ${subnet} -p tcp --dport ${toString cfg.hostCache.port} -j ACCEPT";
+  # lets the VMs' SSH servers answer the host's connections, which they can't start themselves
+  sshRule = "-i ci-tap+ -s ${subnet} -p tcp --sport ${toString sshPort} -m conntrack --ctstate ESTABLISHED -j ACCEPT";
+
+  # Connects stdin and stdout to a slot's VM's SSH server, for ssh's ProxyCommand. It takes
+  # the slot's number, or the name of its runner, which ends in it.
+  sshProxy = pkgs.writeShellApplication {
+    name = "ci-ssh-proxy";
+    runtimeInputs = [ pkgs.socat ];
+    text = ''
+      slot=''${1:-}
+      slot=''${slot##*-}
+      if [[ ! $slot =~ ^[1-9][0-9]*$ ]] || ((slot > ${toString (lib.length slots)})); then
+        echo "usage: ci-ssh-proxy <slot or runner name>, for slots 1 to ${toString (lib.length slots)}" >&2
+        exit 2
+      fi
+      exec socat STDIO "TCP:10.233.$slot.2:${toString sshPort}"
+    '';
+  };
 
   # Run by the NixOS firewall when the host has it, or by a service of their own otherwise
   firewallStart = ''
@@ -237,6 +265,11 @@ let
 
       # ...but for the host's binary cache, ahead of the rule above
       iptables -w -C INPUT ${cacheRule} 2>/dev/null || iptables -w -I INPUT ${cacheRule}
+    ''}
+    ${lib.optionalString ssh ''
+
+      # ...and for their SSH servers' replies to the host
+      iptables -w -C INPUT ${sshRule} 2>/dev/null || iptables -w -I INPUT ${sshRule}
     ''}
 
     # They may reach the internet, but no private addresses
@@ -265,6 +298,7 @@ let
     ${lib.optionalString cfg.hostCache.enable ''
       iptables -w -D INPUT ${cacheRule} 2>/dev/null || true
     ''}
+    iptables -w -D INPUT ${sshRule} 2>/dev/null || true
     iptables -w -t nat -D POSTROUTING -j ci-microvm-nat 2>/dev/null || true
     iptables -w -t nat -F ci-microvm-nat 2>/dev/null || true
     iptables -w -t nat -X ci-microvm-nat 2>/dev/null || true
@@ -408,6 +442,15 @@ in
         minFreeGiB = 8;
       };
 
+      authorizedKeys = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = ''
+          SSH keys that may log into the VMs as root, through the host with
+          `ci-ssh-proxy <slot>` as ssh's ProxyCommand. None leaves the VMs without SSH.
+        '';
+      };
+
       vhostNet = mkOption {
         type = types.bool;
         default = true;
@@ -539,6 +582,8 @@ in
       runtimeInputs = [ pkgs.procps ];
       text = "! pgrep -u ${user} >/dev/null";
     };
+
+    environment.systemPackages = lib.optional ssh sshProxy;
 
     services.harmonia.cache = mkIf cfg.hostCache.enable {
       enable = true;

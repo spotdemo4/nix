@@ -15,6 +15,10 @@
 #   reach the host, the LAN and other private networks (a tailnet) too. The pf rules of
 #   ../ci-firewall stop that; the workers load them before each VM, and start none without
 #   them.
+# - With authorizedKeys, the VMs run an SSH server on vsock, for a look at a job that seems
+#   stuck, which vzvm forwards a port on the host's loopback to, so finding a VM's address
+#   on the NAT network isn't needed: `ci-ssh-proxy <worker>` connects to it, for ssh's
+#   ProxyCommand (see modules/home-manager/ssh).
 # - macOS cores can't be reserved like Linux cpusets, so the workers don't check whether
 #   the host leaves them idle.
 # - Stopping a worker (including on a switch that changes it) shuts its VM down, which
@@ -36,6 +40,25 @@ let
   label = slot: "${config.launchd.labelPrefix}.ci-vz-${toString slot}";
   log = slot: "/var/log/ci-vz-${toString slot}.log";
   slots = lib.range 1 cfg.workers;
+  ssh = cfg.authorizedKeys != [ ];
+  # the loopback port each worker's VM's SSH server is forwarded to: 2221 for the first
+  sshPortBase = 2220;
+
+  # Connects stdin and stdout to a worker's VM's SSH server, for ssh's ProxyCommand. It
+  # takes the worker's number, or the name of its runner, which ends in it.
+  sshProxy = pkgs.writeShellApplication {
+    name = "ci-ssh-proxy";
+    runtimeInputs = [ pkgs.socat ];
+    text = ''
+      slot=''${1:-}
+      slot=''${slot##*-}
+      if [[ ! $slot =~ ^[1-9][0-9]*$ ]] || ((slot > ${toString cfg.workers})); then
+        echo "usage: ci-ssh-proxy <worker or runner name>, for workers 1 to ${toString cfg.workers}" >&2
+        exit 2
+      fi
+      exec socat STDIO "TCP:127.0.0.1:$((${toString sshPortBase} + slot))"
+    '';
+  };
 
   guest =
     (inputs.nixpkgs.lib.nixosSystem {
@@ -50,6 +73,10 @@ let
           status = "/dev/vdd";
         };
         staticNetwork = false;
+        ssh = {
+          inherit (cfg) authorizedKeys;
+          listen = "vsock::22";
+        };
       };
       modules = [
         "${inputs.nixpkgs}/nixos/modules/virtualisation/vz-vm.nix"
@@ -109,7 +136,8 @@ let
 
   # Runs the VM from the slot's state directory, which the worker runs it from, with the
   # interface worker.sh expects of microvm.nix's runners. Without a shutdown command, the
-  # worker shuts the VM down with SIGTERM, which vzvm passes on to the guest.
+  # worker shuts the VM down with SIGTERM, which vzvm passes on to the guest. SLOT is set by
+  # the worker's daemon.
   run = pkgs.writeShellApplication {
     name = "microvm-run";
     runtimeInputs = with pkgs; [
@@ -118,6 +146,7 @@ let
     ];
     runtimeEnv = {
       DATA_DISK_MIB = cfg.dataDiskGiB * 1024;
+      SSH_PORT_BASE = if ssh then sshPortBase else "";
     };
     text = ''
       config=$PWD/vzvm.json
@@ -138,12 +167,19 @@ let
       # sparse; the guest formats it on its first boot, and grows its filesystem to fill it
       [[ -e data.img ]] || truncate -s "''${DATA_DISK_MIB}M" data.img
 
-      jq --arg store ${storeImage} --arg dir "$PWD" '.disks = [
+      # the guest's SSH server, on the host's loopback only
+      forwards=[]
+      if [[ -n $SSH_PORT_BASE ]]; then
+        forwards=$(jq -n --arg listen "127.0.0.1:$((SSH_PORT_BASE + SLOT))" \
+          '[{listen: $listen, vsockPort: 22}]')
+      fi
+
+      jq --arg store ${storeImage} --arg dir "$PWD" --argjson forwards "$forwards" '.disks = [
         {path: $store, readOnly: true},
         {path: "\($dir)/data.img"},
         {path: "\($dir)/input.img", readOnly: true},
         {path: "\($dir)/status.img"}
-      ]' ${vmConfig} >"$config"
+      ] | .vsock.forwards = $forwards' ${vmConfig} >"$config"
 
       exec ${lib.getExe pkgs.vzvm} "$config"
     '';
@@ -269,6 +305,15 @@ in
       '';
     };
 
+    authorizedKeys = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = ''
+        SSH keys that may log into the VMs as root, through the host with
+        `ci-ssh-proxy <worker>` as ssh's ProxyCommand. None leaves the VMs without SSH.
+      '';
+    };
+
     runnerEnvs = mkOption {
       type = types.attrsOf types.str;
       default = { };
@@ -307,6 +352,8 @@ in
         message = "trev.ciVz.minFreeGiB needs to be less than dataDiskGiB";
       }
     ];
+
+    environment.systemPackages = lib.optional ssh sshProxy;
 
     trev.ciVz.idleCheck = pkgs.writeShellScriptBin "ci-vz-idle" ''
       ! /usr/bin/pgrep -x vzvm >/dev/null

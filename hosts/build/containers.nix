@@ -80,5 +80,7 @@ in
     # the LXC's ~190 GB free, and the slim slots' 4 x 4 GiB
     dataDiskGiB = 64;
     slim.slots = lib.genList (_: null) slimWorkers;
+    # whoever may log into the host may look into its VMs
+    authorizedKeys = config.users.users.trev.openssh.authorizedKeys.keys;
   };
 }

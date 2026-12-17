@@ -16,6 +16,10 @@
 #   logs in at boot. Auto-login needs FileVault off.
 # - The VMs get their address from Virtualization.framework's NAT; the pf rules of
 #   ../ci-firewall keep them from the host, the LAN and other private networks.
+# - With authorizedKeys, ./job.sh lets them log into the VM's SSH server as the CI user, for a
+#   look at a job that seems stuck: `ci-macos-ssh-proxy` connects to it, for ssh's
+#   ProxyCommand (see modules/home-manager/ssh). ./run.sh writes the VM's address where
+#   other users of the host can read it.
 # - Apple's licence allows two macOS VMs at a time, so there's one worker, which leaves room
 #   for an image build.
 {
@@ -40,6 +44,24 @@ let
   # every user's session would load
   agent = "${home}/Library/LaunchAgents/${label}.plist";
   image = "ci-macos";
+  # the running VM's address, for ci-macos-ssh-proxy; outside the state directory, which has
+  # the runner's registration
+  addressDirectory = "/var/lib/ci-macos-address";
+  ssh = cfg.authorizedKeys != [ ];
+
+  # Connects stdin and stdout to the running VM's SSH server, for ssh's ProxyCommand
+  sshProxy = pkgs.writeShellApplication {
+    name = "ci-macos-ssh-proxy";
+    runtimeInputs = [ pkgs.socat ];
+    text = ''
+      address=$(cat ${addressDirectory}/address 2>/dev/null || true)
+      if [[ -z $address ]]; then
+        echo "error: no macOS CI VM is running, or it has no address yet" >&2
+        exit 1
+      fi
+      exec socat STDIO "TCP:$address:22"
+    '';
+  };
   tart = lib.getExe pkgs.tart;
 
   # The runner, first, and the tools jobs get on their PATH, which the guest fetches by their
@@ -91,6 +113,9 @@ let
       PATHS = paths;
       JOB = ./job.sh;
       START_TIMEOUT = cfg.startTimeout;
+      AUTHORIZED_KEYS =
+        if ssh then pkgs.writeText "ci-macos-authorized-keys" (lib.concatLines cfg.authorizedKeys) else "";
+      ADDRESS = if ssh then "${addressDirectory}/address" else "";
     };
     text = builtins.readFile ./run.sh;
   };
@@ -342,6 +367,15 @@ in
       '';
     };
 
+    authorizedKeys = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = ''
+        SSH keys that may log into the VMs as the CI user, which has passwordless sudo,
+        through the host with `ci-macos-ssh-proxy` as ssh's ProxyCommand.
+      '';
+    };
+
     vcpus = mkOption {
       type = types.ints.positive;
       default = 4;
@@ -396,7 +430,7 @@ in
 
     nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "tart";
 
-    environment.systemPackages = [ imageBuild ];
+    environment.systemPackages = [ imageBuild ] ++ lib.optional ssh sshProxy;
 
     # A regular account in staff, as GitHub's macOS runners' is, but not an admin
     users = {
@@ -430,6 +464,7 @@ in
       echo "setting up the macOS CI worker..." >&2
 
       install -d -m 0700 -o ${toString uid} -g staff ${stateDirectory} ${tartHome}
+      install -d -m 0755 -o ${toString uid} -g staff ${addressDirectory}
 
       # Auto-login needs the account's password in /etc/kcpassword, so the user gets a random
       # one that's kept nowhere else

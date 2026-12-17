@@ -24,6 +24,8 @@
 # - disks: the devices of the data, input and status disks.
 # - staticNetwork: whether the VM takes the address and gateway in its input, or DHCP.
 # - runnerEnvs: variables the runner sets in every job.
+# - ssh: the keys that may log in as root (none turns SSH off), and the ListenStream of the
+#   SSH server, such as a TCP port or vsock::22.
 {
   lib,
   pkgs,
@@ -35,6 +37,7 @@
   disks,
   staticNetwork,
   runnerEnvs,
+  ssh,
   ...
 }:
 let
@@ -107,7 +110,31 @@ in
     "systemd.show_status=error"
     # the console goes to the host's journal, so no terminal escape sequences on it
     "systemd.tty.term.console=dumb"
+    # systemd-ssh-generator would serve SSH on vsock::22 too, with keys of its own; the SSH
+    # server below listens where ssh.listen says
+    "systemd.ssh_auto=no"
   ];
+
+  # For a look at a job that seems stuck, from the host. sshd only starts per connection,
+  # so it costs the job nothing otherwise. It stays off TCP port 22, which a job may want:
+  # the jobs' containers share the VM's network. The host keys are new each boot, like
+  # everything else on the tmpfs root.
+  services.openssh = lib.mkIf (ssh.authorizedKeys != [ ]) {
+    enable = true;
+    startWhenNeeded = true;
+    hostKeys = [
+      {
+        type = "ed25519";
+        path = "/etc/ssh/ssh_host_ed25519_key";
+      }
+    ];
+    settings = {
+      PermitRootLogin = "prohibit-password";
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
+    };
+  };
+  users.users.root.openssh.authorizedKeys.keys = ssh.authorizedKeys;
 
   # Compressed swap in the VM's own memory, so a job whose builds peak briefly over the VM's
   # memory slows down instead of being killed: a check that builds three Rust crates at once
@@ -135,19 +162,13 @@ in
     # the hosts that hand out addresses block IPv6
     enableIPv6 = lib.mkIf (!staticNetwork) false;
     usePredictableInterfaceNames = false;
-    # nothing listens here but the runner's cache server, which only its jobs use
+    # nothing listens here but the runner's cache server, which only its jobs use, and the
+    # SSH server, which only the host can reach
     firewall.enable = false;
     nameservers = [
       "1.1.1.1"
       "9.9.9.9"
     ];
-  };
-
-  # The address from the host's DHCP server, but not its DNS server, which is the host
-  systemd.network.networks."10-eth0" = lib.mkIf (!staticNetwork) {
-    matchConfig.Name = "eth0";
-    networkConfig.DHCP = "ipv4";
-    dhcpV4Config.UseDNS = false;
   };
 
   virtualisation = {
@@ -164,90 +185,104 @@ in
     };
   };
 
-  systemd.services = {
-    podman.unitConfig.RequiresMountsFor = [ data ];
-
-    ci-input = {
-      description = "Unpack the job the host passed in";
-      requires = [ inputDevice ];
-      after = [ inputDevice ];
-      path = with pkgs; [
-        coreutils
-        gnutar
-      ];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-      };
-      script = ''
-        mkdir -p -m 0700 ${input}
-        tar -xf ${disks.input} -C ${input}
-      '';
+  systemd = {
+    # The address from the host's DHCP server, but not its DNS server, which is the host
+    network.networks."10-eth0" = lib.mkIf (!staticNetwork) {
+      matchConfig.Name = "eth0";
+      networkConfig.DHCP = "ipv4";
+      dhcpV4Config.UseDNS = false;
     };
 
-    ci-network = lib.mkIf staticNetwork {
-      description = "Configure the address the host passed in";
-      requires = [
-        "ci-input.service"
-        "sys-subsystem-net-devices-eth0.device"
-      ];
-      after = [
-        "ci-input.service"
-        "sys-subsystem-net-devices-eth0.device"
-      ];
-      path = [ pkgs.iproute2 ];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-      };
-      script = ''
-        ip address add "$(<${input}/address)" dev eth0
-        ip link set eth0 up
-        ip route add default via "$(<${input}/gateway)"
-      '';
+    # the SSH server above
+    sockets.sshd = lib.mkIf (ssh.authorizedKeys != [ ]) {
+      socketConfig.ListenStream = lib.mkForce [ ssh.listen ];
     };
 
-    ci-job = {
-      description = "Run the Forgejo job the host passed in";
-      wantedBy = [ "multi-user.target" ];
-      requires = [
-        "ci-input.service"
-      ]
-      ++ lib.optional staticNetwork networkUnit
-      ++ [
-        "podman.socket"
-        statusDevice
-      ];
-      wants = lib.optional (!staticNetwork) networkUnit;
-      after = [
-        "ci-input.service"
-        networkUnit
-        "podman.socket"
-        statusDevice
-        # so the job sees the data disk's full size
-        "systemd-growfs@${utils.escapeSystemdPath data}.service"
-      ];
-      unitConfig = {
-        RequiresMountsFor = [ data ];
-        # the VM is done once its job is, whether or not the runner could run it
-        SuccessAction = "poweroff";
-        FailureAction = "poweroff";
-      };
-      # the runner caches the actions it clones in ~/.cache/act
-      environment.HOME = "${data}/home";
-      serviceConfig = {
-        ExecStart = lib.getExe job;
-        # the host's journal gets the VM's console
-        StandardOutput = "journal+console";
-        StandardError = "journal+console";
-        # leave the runner time to cancel its job when the host shuts the VM down
-        TimeoutStopSec = 90;
-      };
-    };
+    services = {
+      podman.unitConfig.RequiresMountsFor = [ data ];
 
-    # the console is the worker's output, with no one to log in on it
-    "serial-getty@ttyS0".enable = false;
-    "autovt@".enable = false;
+      ci-input = {
+        description = "Unpack the job the host passed in";
+        requires = [ inputDevice ];
+        after = [ inputDevice ];
+        path = with pkgs; [
+          coreutils
+          gnutar
+        ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+        };
+        script = ''
+          mkdir -p -m 0700 ${input}
+          tar -xf ${disks.input} -C ${input}
+        '';
+      };
+
+      ci-network = lib.mkIf staticNetwork {
+        description = "Configure the address the host passed in";
+        requires = [
+          "ci-input.service"
+          "sys-subsystem-net-devices-eth0.device"
+        ];
+        after = [
+          "ci-input.service"
+          "sys-subsystem-net-devices-eth0.device"
+        ];
+        path = [ pkgs.iproute2 ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+        };
+        script = ''
+          ip address add "$(<${input}/address)" dev eth0
+          ip link set eth0 up
+          ip route add default via "$(<${input}/gateway)"
+        '';
+      };
+
+      ci-job = {
+        description = "Run the Forgejo job the host passed in";
+        wantedBy = [ "multi-user.target" ];
+        requires = [
+          "ci-input.service"
+        ]
+        ++ lib.optional staticNetwork networkUnit
+        ++ [
+          "podman.socket"
+          statusDevice
+        ];
+        wants = lib.optional (!staticNetwork) networkUnit;
+        after = [
+          "ci-input.service"
+          networkUnit
+          "podman.socket"
+          statusDevice
+          # so the job sees the data disk's full size
+          "systemd-growfs@${utils.escapeSystemdPath data}.service"
+        ];
+        unitConfig = {
+          RequiresMountsFor = [ data ];
+          # the VM is done once its job is, whether or not the runner could run it
+          SuccessAction = "poweroff";
+          FailureAction = "poweroff";
+        };
+        # the runner caches the actions it clones in ~/.cache/act
+        environment.HOME = "${data}/home";
+        serviceConfig = {
+          ExecStart = lib.getExe job;
+          # the host's journal gets the VM's console
+          StandardOutput = "journal+console";
+          StandardError = "journal+console";
+          # leave the runner time to cancel its job when the host shuts the VM down
+          TimeoutStopSec = 90;
+        };
+      };
+
+      # the console is the worker's output, with no one to log in on it
+      "serial-getty@ttyS0".enable = false;
+      "autovt@".enable = false;
+    };
   };
 
   services.timesyncd.enable = false;
