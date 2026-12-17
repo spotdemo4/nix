@@ -19,7 +19,7 @@
 #   them), which jobs try before any other cache, so paths the host has don't come from the
 #   internet. Jobs may read every path in the host's store.
 # - Stopping a worker (including on a deploy that changes it) shuts its VM down, which
-#   cancels its job.
+#   cancels its job. Updates can wait for no VM to be running with idleCheck.
 {
   config,
   inputs,
@@ -381,6 +381,12 @@ in
       default = null;
       description = "Command that workers run before taking a job, starting none while it succeeds.";
     };
+
+    idleCheck = mkOption {
+      type = types.package;
+      readOnly = true;
+      description = "Command that succeeds while no worker runs a VM, for updates to wait for.";
+    };
   };
 
   config = mkIf cfg.enable {
@@ -399,6 +405,13 @@ in
         message = "trev.ciMicrovm.hostCache needs the host's firewall";
       }
     ];
+
+    # QEMU runs as the VMs' user (after opening its devices as root), and nothing else does
+    trev.ciMicrovm.idleCheck = pkgs.writeShellApplication {
+      name = "ci-microvm-idle";
+      runtimeInputs = [ pkgs.procps ];
+      text = "! pgrep -u ${user} >/dev/null";
+    };
 
     services.harmonia.cache = mkIf cfg.hostCache.enable {
       enable = true;
