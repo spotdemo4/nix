@@ -12,6 +12,7 @@ in
   imports = [
     ./builder.nix
     ./ci.nix
+    (self + /modules/darwin/rayfish)
     (self + /modules/darwin/update)
   ];
 
@@ -87,7 +88,11 @@ in
         SetEnv TERMINFO_DIRS=/run/current-system/sw/share/terminfo:/usr/share/terminfo
       '';
     };
-    tailscale.enable = true;
+  };
+
+  trev.rayfish = {
+    enable = true;
+    joinKeySecret = self + /secrets/rayfish-join.age;
   };
 
   # follows main from /etc/nix-darwin; ./ci.nix waits for CI jobs to finish

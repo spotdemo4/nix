@@ -135,6 +135,7 @@ builtins.mapAttrs (_: secret: secret // { publicKeys = recipients secret.publicK
   "rayfish-join.age".publicKeys = keys.local ++ [
     keys.bench
     keys.dev
+    keys.mini
   ];
 
   # local only

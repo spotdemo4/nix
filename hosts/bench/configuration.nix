@@ -102,7 +102,6 @@ in
         KbdInteractiveAuthentication = false;
       };
     };
-    tailscale.enable = true;
   };
 
   systemd = {

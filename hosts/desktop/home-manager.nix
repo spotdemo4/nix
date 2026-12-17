@@ -191,7 +191,7 @@
     services = {
       hypridle.enable = true;
       hyprpaper.enable = true;
-      # Reachable over Tailscale; the firewall only trusts tailscale0.
+      # Reachable over Tailscale and Rayfish; the firewall only trusts their interfaces.
       t3code = {
         enable = true;
         host = "0.0.0.0";

@@ -42,8 +42,8 @@ in
         }
         ++ [
           {
-            # Tailscale MagicDNS, so it's reachable away from home
-            hostName = "mini";
+            # Rayfish, so it's reachable away from home
+            hostName = "mini.trev.ray";
             sshUser = "builder";
             inherit sshKey;
             system = "aarch64-darwin";
@@ -61,6 +61,6 @@ in
     };
 
     # root's SSH, which the nix-daemon connects with, has never seen it
-    programs.ssh.knownHosts.mini.publicKey = keys.mini;
+    programs.ssh.knownHosts."mini.trev.ray".publicKey = keys.mini;
   };
 }

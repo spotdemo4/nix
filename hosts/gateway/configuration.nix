@@ -102,7 +102,6 @@
       Compression = "no";
     };
   };
-  services.tailscale.enable = true;
   # Coordinator of the Rayfish network, which it creates with `ray create` (see the module)
   trev.rayfish.enable = true;
   users.groups.trev.gid = 1000;

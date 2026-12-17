@@ -41,8 +41,23 @@ in
           IdentityFile = "/home/trev/.ssh/id_ed25519";
           ProxyJump = cfg.proxyJump;
         };
+        # Rayfish, so these are reachable away from home. The alias keeps their host keys under
+        # the short names known_hosts already has them by.
         "desktop" = {
-          HostName = "nixos-desktop"; # Tailscale MagicDNS
+          HostName = "desktop.trev.ray";
+          HostKeyAlias = "desktop";
+          User = "trev";
+          IdentityFile = "/home/trev/.ssh/id_ed25519";
+        };
+        "bench" = {
+          HostName = "bench.trev.ray";
+          HostKeyAlias = "bench";
+          User = "trev";
+          IdentityFile = "/home/trev/.ssh/id_ed25519";
+        };
+        "mini" = {
+          HostName = "mini.trev.ray";
+          HostKeyAlias = "mini";
           User = "trev";
           IdentityFile = "/home/trev/.ssh/id_ed25519";
         };
