@@ -24,7 +24,7 @@ in
   options.trev.containers.monerod = {
     enable = mkEnableOption "the Monero daemon container";
 
-    image = mkImageOption "ghcr.io/sethforprivacy/simple-monerod:v0.18.5.5@sha256:b4897c5a2fa0c33eaea445435cd29764821539b8afe8f094fa6b4467d9edce04";
+    image = mkImageOption "ghcr.io/sethforprivacy/simple-monerod:v0.18.5.5@sha256:643dd99132ca1455d1825d612b99a346b676039529f3cccbfcdbd040b9d03c23";
 
     dataDir = mkOption {
       type = types.str;
