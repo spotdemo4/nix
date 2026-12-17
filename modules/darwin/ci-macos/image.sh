@@ -165,6 +165,10 @@ if ! guest "csrutil status" | grep -q disabled; then
   echo "error: SIP is still enabled; the screenshots in $work show where recoveryOS went" >&2
   exit 1
 fi
+# The simulator runtimes after a reboot, logged only, as provision.sh logs them: a runtime
+# listed twice, or as Unusable, means the import didn't keep jobs' VMs from losing their
+# simulator. It doesn't fail the build, which may have deleted the old image for room already.
+guest "xcrun simctl runtime list" || true
 # Forget the key, which leaves the guest's SSH server with no way in
 guest "rm -f ~/.ssh/authorized_keys && sudo shutdown -h now" || true
 wait_vm
