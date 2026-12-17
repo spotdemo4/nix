@@ -181,6 +181,7 @@ let
         GUEST_ADDRESS = "";
         GATEWAY = "";
         JOB_TIMEOUT = cfg.jobTimeout;
+        START_TIMEOUT = cfg.startTimeout;
         CPUS = "";
         CHECK_IDLE = "false";
         MAX_BUSY = 0;
@@ -282,6 +283,12 @@ in
       type = types.str;
       default = "4h";
       description = "How long a VM may run, longer than the runner's own 3 hour job timeout.";
+    };
+
+    startTimeout = mkOption {
+      type = types.ints.positive;
+      default = 300;
+      description = "Seconds a VM gets to take its job, after which it's shut down, such as when its guest can't read its disks.";
     };
 
     idleCheck = mkOption {

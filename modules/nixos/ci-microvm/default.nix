@@ -12,7 +12,11 @@
 #   it to take other jobs, and their secrets.
 # - Forgejo deletes a VM's runner as soon as its job is cancelled, and turns the runner away
 #   from then on, so it never learns of the cancel and would run the job to its end. Its
-#   worker shuts the VM down once the runner is gone.
+#   worker shuts the VM down once the runner is gone, and stops it from the host if the guest
+#   doesn't power off, such as when it has frozen.
+# - A worker also shuts its VM down when the guest hasn't taken its job within startTimeout,
+#   such as when it couldn't read its disks, which would otherwise hold the worker until
+#   jobTimeout.
 # - The VMs reach the internet through NAT, but not the host, private networks (the LAN, a
 #   WireGuard network, a tailnet) or each other.
 # - With hostCache, the host serves its Nix store as a binary cache to the VMs (and only to
@@ -159,6 +163,7 @@ let
         GUEST_ADDRESS = "${guestAddress slot}/30";
         GATEWAY = hostAddress slot;
         JOB_TIMEOUT = cfg.jobTimeout;
+        START_TIMEOUT = cfg.startTimeout;
         CPUS = if cpus == null then "" else cpus;
         CHECK_IDLE = lib.boolToString cfg.idleCores.enable;
         MAX_BUSY = cfg.idleCores.maxBusy;
@@ -358,6 +363,12 @@ in
       type = types.str;
       default = "4h";
       description = "How long a VM may run, longer than the runner's own 3 hour job timeout.";
+    };
+
+    startTimeout = mkOption {
+      type = types.ints.positive;
+      default = 300;
+      description = "Seconds a VM gets to take its job, after which it's shut down, such as when its guest can't read its disks.";
     };
 
     idleCores = {

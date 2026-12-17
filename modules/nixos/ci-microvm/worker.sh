@@ -4,11 +4,11 @@
 # files), STATE (the slot's state directory), DATA_DISK_MIB (the data disk's size), CLAIMS
 # (directory shared by the workers), RUNNER (the VM's runner), TAP, HOST_ADDRESS,
 # GUEST_ADDRESS, GATEWAY (all empty for a VM that gets its address from the hypervisor),
-# JOB_TIMEOUT, CPUS (cpuset list, or empty), CHECK_IDLE (true to only start jobs while the
-# host leaves the cores idle), MAX_BUSY (percent), SAMPLE (seconds), WAIT_WHILE (a command,
-# or empty), LAUNCHER (a command prefix for the VM, or empty), PREPARE (a command that has to
-# succeed before each VM starts, or empty), INTERVAL and WORKERS are set by the Nix wrapper,
-# and SLOT by the service.
+# JOB_TIMEOUT, START_TIMEOUT (seconds a VM gets to take its job), CPUS (cpuset list, or
+# empty), CHECK_IDLE (true to only start jobs while the host leaves the cores idle),
+# MAX_BUSY (percent), SAMPLE (seconds), WAIT_WHILE (a command, or empty), LAUNCHER (a command
+# prefix for the VM, or empty), PREPARE (a command that has to succeed before each VM starts,
+# or empty), INTERVAL and WORKERS are set by the Nix wrapper, and SLOT by the service.
 #
 # It runs on Linux hosts (modules/nixos/ci-microvm) and macOS hosts (modules/darwin/ci-vz),
 # so the Linux-only parts (/proc/stat, the tap device) only run where they're configured.
@@ -68,28 +68,38 @@ auth_header() {
   printf 'Authorization: token %s\n' "$(sed -n 's/^TOKEN=//p' "$API_TOKEN")"
 }
 
+# Prints the waiting jobs that this runner can take, as a JSON array. Fails when Forgejo
+# couldn't be asked.
+waiting_jobs() {
+  curl -fsS --max-time 30 -H @<(auth_header) \
+    "${URL}api/v1/admin/actions/runners/jobs?labels=$(
+      IFS=,
+      echo "${label_names[*]}"
+    )" |
+    jq -c '
+      # Forgejo answers null rather than [] when no job is waiting
+      (. // [])
+      | map(select(
+        .status == "waiting"
+        and (.runs_on | length > 0)
+        and all(.runs_on[]; IN($ARGS.positional[]))
+      ))
+    ' --args "${label_names[@]}"
+}
+
+# Succeeds while the job with the given handle is still waiting for a runner. Fails with 1
+# once it isn't, and with 2 when Forgejo couldn't be asked.
+job_waiting() {
+  local jobs
+  jobs=$(waiting_jobs) || return 2
+  jq -e --arg handle "$1" 'any(.[]; .handle == $handle)' <<<"$jobs" >/dev/null || return 1
+}
+
 # Prints the handle of the oldest waiting job that this runner can take and that no other
 # worker has claimed, and claims it. Fails when there's none.
 claim_job() {
   local handles handle
-  handles=$(
-    curl -fsS --max-time 30 -H @<(auth_header) \
-      "${URL}api/v1/admin/actions/runners/jobs?labels=$(
-        IFS=,
-        echo "${label_names[*]}"
-      )" |
-      jq -r '
-        # Forgejo answers null rather than [] when no job is waiting
-        (. // [])
-        | map(select(
-          .status == "waiting"
-          and (.runs_on | length > 0)
-          and all(.runs_on[]; IN($ARGS.positional[]))
-        ))
-        | sort_by(.id)
-        | .[].handle
-      ' --args "${label_names[@]}"
-  ) || return 1
+  handles=$(waiting_jobs | jq -r 'sort_by(.id) | .[].handle') || return 1
   for handle in $handles; do
     # mkdir is atomic, so only one worker gets each job
     if mkdir "$CLAIMS/$handle" 2>/dev/null; then
@@ -150,10 +160,21 @@ setup_tap() {
 
 vm=
 stopping=false
-# A runner without a shutdown command shuts the VM down on SIGTERM, which timeout passes on.
+# Seconds a guest gets to power off after its shutdown command, which a frozen guest never
+# does, before its VM is stopped from the host
+shutdown_grace=60
+
+# Asks the guest to power off with the runner's shutdown command, and stops the VM from the
+# host when that didn't work in time. $vm is the timeout running the VM (a launcher execs into
+# it), which passes SIGTERM on to the VM, and SIGKILLs it if it's still there 60 seconds later.
+# QEMU exits on SIGTERM without the guest's help. A runner without a shutdown command (the
+# macOS hosts') only gets SIGTERM, and forces its guest off itself.
 shutdown_vm() {
-  if [[ -x $RUNNER/bin/microvm-shutdown ]] && (cd "$STATE" && "$RUNNER/bin/microvm-shutdown"); then
-    return
+  if [[ -x $RUNNER/bin/microvm-shutdown ]]; then
+    if (cd "$STATE" && timeout "$shutdown_grace" "$RUNNER/bin/microvm-shutdown"); then
+      return
+    fi
+    echo "The VM didn't power off within $shutdown_grace seconds, so stopping it" >&2
   fi
   kill "$vm" 2>/dev/null || true
 }
@@ -180,6 +201,9 @@ trap stop TERM INT
 # subshell the trap above couldn't reach.
 run_vm() {
   local handle=$1 input launcher status=0 sleeper finished deleted_at='' shut_down=false
+  # Whether the job has stopped waiting since the VM started: its runner took it, or it was
+  # cancelled or taken by another runner, which the runner finds out itself
+  local left_waiting=false waiting started_at
   # Seconds a VM whose job is over gets to end on its own, as it does after a job that ran
   # to its end, before it's shut down
   local grace=30
@@ -203,6 +227,7 @@ run_vm() {
   read -ra launcher <<<"$LAUNCHER"
   (cd "$STATE" && exec "${launcher[@]}" timeout --kill-after=60 "$JOB_TIMEOUT" "$RUNNER/bin/microvm-run") &
   vm=$!
+  started_at=$SECONDS
   # Wakes up every INTERVAL seconds to check whether the job is over, and early when a
   # signal runs the trap, until the VM is really gone
   while :; do
@@ -220,6 +245,18 @@ run_vm() {
       if runner_deleted; then
         echo "Forgejo deleted the runner of job $handle, so the job is over"
         deleted_at=$SECONDS
+      elif ! $left_waiting && ((SECONDS - started_at >= START_TIMEOUT)); then
+        # A guest whose runner never starts, such as one that couldn't read its disks, would
+        # otherwise hold the worker until JOB_TIMEOUT. Its registration stays unused.
+        waiting=0
+        job_waiting "$handle" || waiting=$?
+        if ((waiting == 0)); then
+          echo "The VM didn't take job $handle within $START_TIMEOUT seconds, so shutting it down" >&2
+          shut_down=true
+          shutdown_vm
+        elif ((waiting == 1)); then
+          left_waiting=true
+        fi
       fi
     elif ((SECONDS - deleted_at >= grace)); then
       echo "Shutting down the VM, whose job is over" >&2
