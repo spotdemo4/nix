@@ -51,6 +51,16 @@ sudo xcodebuild -runFirstLaunch
 # contain an identifier", then "runtime profile not found"). An imported runtime registers once,
 # under /Library/Developer/CoreSimulator/Cryptex/Images, and keeps it in every clone.
 if ! xcrun simctl list runtimes available --json | grep -q '"platform" : "iOS"'; then
+  # `-exportPath` installs what it downloads as well, and those copies stay registered beside the
+  # imported ones, as "Unusable - Cryptex Mount Preferred", each with a disk image of its own.
+  # They're the runtimes the download adds, deleted once the imports are in. Their IDs come from
+  # the plain list ("iOS 27.2 (24B8117) - <ID> (Ready)"): the guest has no jq before Nix is in.
+  registered() {
+    xcrun simctl runtime list |
+      { grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' || true; } | sort -u
+  }
+  # Best effort like the deletion: a list that fails leaves the copies, not the image build
+  before=$(registered) || before=failed
   runtimes=$(mktemp -d)
   # It's reported to exit 70 even when it has exported the runtime, so what it left is checked
   # instead
@@ -69,13 +79,25 @@ if ! xcrun simctl list runtimes available --json | grep -q '"platform" : "iOS"';
     ls -la "$runtimes" >&2
     exit 1
   fi
+  downloaded=
+  if [[ $before == failed ]] || ! after=$(registered); then
+    echo "warning: couldn't list the simulator runtimes, so the download's copies stay" >&2
+  else
+    downloaded=$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after"))
+  fi
   for runtime in "${exported[@]}"; do
     sudo xcodebuild -importPlatform "$runtime"
   done
   rm -rf "$runtimes"
+  # A copy that stays only costs disk space, so failing to delete one doesn't fail the image.
+  # macOS's bash is 3.2: no mapfile, and an empty array trips set -u, so the IDs are read by line.
+  while read -r runtime; do
+    [[ -n $runtime ]] || continue
+    sudo xcrun simctl runtime delete "$runtime" ||
+      echo "warning: couldn't delete the downloaded copy $runtime of the iOS simulator runtime" >&2
+  done <<<"$downloaded"
 fi
-# Logged for the image log only: a runtime listed twice, or as Unusable, means a job's VM will
-# lose its simulator
+# Logged for the image log only: each runtime should be listed once, and none as Unusable
 xcrun simctl runtime list || true
 
 # Nix, with a store of its own
