@@ -165,6 +165,8 @@ if ! guest "csrutil status" | grep -q disabled; then
   echo "error: SIP is still enabled; the screenshots in $work show where recoveryOS went" >&2
   exit 1
 fi
+# The simulator runtimes after a reboot, as provision.sh listed them: each once, none Unusable
+guest "xcrun simctl runtime list" || true
 # Forget the key, which leaves the guest's SSH server with no way in
 guest "rm -f ~/.ssh/authorized_keys && sudo shutdown -h now" || true
 wait_vm

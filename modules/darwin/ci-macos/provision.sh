@@ -39,14 +39,37 @@ sleep 30
 kill -9 "$safari" 2>/dev/null || true
 sudo safaridriver --enable
 
-# Xcode, as the active developer directory, with its licence, first-launch packages and the
-# iOS simulator runtime
+# Xcode, as the active developer directory, with its licence and first-launch packages
 sudo xcode-select --switch "$XCODE"
 sudo xcodebuild -license accept
 sudo xcodebuild -runFirstLaunch
+
+# The iOS simulator runtime, exported and then imported. A runtime that `-downloadPlatform`
+# installs gets a second registration in every VM cloned from the image: a cryptex mount of its
+# own beside the image's copy. Once a simulator boots, simdiskimaged removes the image's copy and
+# unmounts the volume the simulator runs from, which shuts it down ("Malformed bundle does not
+# contain an identifier", then "runtime profile not found"). An imported runtime registers once,
+# under /Library/Developer/CoreSimulator/Cryptex/Images, and keeps it in every clone.
 if ! xcrun simctl list runtimes available --json | grep -q '"platform" : "iOS"'; then
-  sudo xcodebuild -downloadPlatform iOS
+  runtimes=$(mktemp -d)
+  # It exits 70 even when it has exported the runtime, so what it left is checked instead
+  xcodebuild -downloadPlatform iOS -architectureVariant arm64 -exportPath "$runtimes" || true
+  shopt -s nullglob
+  exported=("$runtimes"/*.exportedBundle "$runtimes"/*.dmg)
+  shopt -u nullglob
+  if ((${#exported[@]} == 0)); then
+    echo "error: exporting the iOS simulator runtime left nothing to import:" >&2
+    ls -la "$runtimes" >&2
+    exit 1
+  fi
+  for runtime in "${exported[@]}"; do
+    sudo xcodebuild -importPlatform "$runtime"
+  done
+  rm -rf "$runtimes"
 fi
+# What a job's VM starts with, for the image log: no runtime should be listed twice, or as
+# Unusable
+xcrun simctl runtime list
 
 # Nix, with a store of its own
 if [[ ! -x /nix/var/nix/profiles/default/bin/nix ]]; then
