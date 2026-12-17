@@ -44,7 +44,7 @@ in
             options = {
               enable = mkEnableOption "the ${name} PostgreSQL container";
 
-              image = mkImageOption "docker.io/postgres:18.7-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d";
+              image = mkImageOption "docker.io/postgres:19.0-alpine@sha256:c11abae8b93955fd349fc6aa13cb13b950b8dd7a9317ed11d48f87446a2e641b";
 
               database = mkOption {
                 type = types.str;
@@ -108,7 +108,7 @@ in
               environments = {
                 POSTGRES_DB = instance.database;
                 POSTGRES_USER = instance.username;
-                PGDATA = "/var/lib/postgresql/18/docker";
+                PGDATA = "/var/lib/postgresql/19/docker";
               };
               secrets = optional (instance.passwordSecret != null) {
                 inherit (instance.passwordSecret) ref;
