@@ -180,7 +180,7 @@
 
     # tangled knot
     tangled = {
-      url = "git+https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is?ref=refs/tags/v1.20.1&shallow=1";
+      url = "git+https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is?ref=refs/tags/v1.20.2&shallow=1";
       # Keeps its own nixpkgs, which its Rust toolchain is pinned against.
       # Renovate only finds the URL when it comes first in the block.
     };
