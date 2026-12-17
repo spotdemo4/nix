@@ -159,23 +159,39 @@ in
     # a time. Both limits apply to each nix command, not across all of them.
     max-jobs = 4;
     cores = 16;
+    # Collect garbage while building or substituting whenever less than min-free is free, until
+    # max-free is, so builds that grow the store quickly can't fill the disk. Determinate Nixd's
+    # collector (disabled below) frees only a few GiB every 30 minutes, so it takes many hours to
+    # catch up after a big build, and has no setting for how much space to keep free.
+    min-free = 100 * 1024 * 1024 * 1024;
+    max-free = 200 * 1024 * 1024 * 1024;
   };
-  systemd.services.nix-daemon.serviceConfig = {
-    # only give local builds CPU time when nothing else (e.g. chromium) wants it
-    # the cpu controller is enabled, so this has to be the cgroup cpu.idle rather than nix.daemonCPUSchedPolicy
-    CPUWeight = "idle";
-    # Builds run in the daemon's cgroup, so this limits all of them together, however many nix
-    # commands (e.g. several agents) start them. Over MemoryHigh, they're slowed down and
-    # pushed into zram; at MemoryMax, the kernel OOM-kills a build process instead of the
-    # session. MemorySwapMax keeps builds from filling the zram swap, so the session
-    # still has swap left. Out of the 78G of RAM, that leaves the CI VMs their 32G (ci.nix),
-    # and the session the rest and the zram swap.
-    MemoryHigh = "32G";
-    MemoryMax = "40G";
-    MemorySwapMax = "16G";
-    # a build OOM-killed at MemoryMax fails on its own, without stopping the daemon and every
-    # other build with it
-    OOMPolicy = "continue";
+  # Nix's min-free above and trev.update.gc collect garbage instead. Most of the disk is /home
+  # rather than the store, so Nixd never reached its free space target, stayed in its "urgent"
+  # mode and deleted all garbage every 30 minutes, throwing away build results worth keeping.
+  environment.etc."determinate/config.json".text = builtins.toJSON {
+    garbageCollector.strategy = "disabled";
+  };
+  systemd.services.nix-daemon = {
+    # Nixd reads its config.json when it starts
+    restartTriggers = [ config.environment.etc."determinate/config.json".source ];
+    serviceConfig = {
+      # only give local builds CPU time when nothing else (e.g. chromium) wants it
+      # the cpu controller is enabled, so this has to be the cgroup cpu.idle rather than nix.daemonCPUSchedPolicy
+      CPUWeight = "idle";
+      # Builds run in the daemon's cgroup, so this limits all of them together, however many nix
+      # commands (e.g. several agents) start them. Over MemoryHigh, they're slowed down and
+      # pushed into zram; at MemoryMax, the kernel OOM-kills a build process instead of the
+      # session. MemorySwapMax keeps builds from filling the zram swap, so the session
+      # still has swap left. Out of the 78G of RAM, that leaves the CI VMs their 32G (ci.nix),
+      # and the session the rest and the zram swap.
+      MemoryHigh = "32G";
+      MemoryMax = "40G";
+      MemorySwapMax = "16G";
+      # a build OOM-killed at MemoryMax fails on its own, without stopping the daemon and every
+      # other build with it
+      OOMPolicy = "continue";
+    };
   };
 
   nix.extraOptions = ''
