@@ -98,6 +98,20 @@ in
   # nixos-rebuilds) would otherwise keep their closures alive across reboots
   boot.tmp.cleanOnBoot = true;
 
+  # Compressed swap in RAM, so running out of memory (e.g. a nix build running hundreds of
+  # compilers at once) slows the desktop down instead of the kernel OOM-killing the session.
+  # The kernel only swaps once free memory runs out, and an empty zram device takes no
+  # memory. memoryPercent is the swap's uncompressed size: most memory compresses about
+  # 3:1, so filling it takes about a third of that. The CI VMs don't swap here
+  # (MemorySwapMax = 0 in modules/nixos/ci-microvm), and systemd-oomd watches no cgroups.
+  zramSwap = {
+    enable = true;
+    algorithm = "zstd";
+    memoryPercent = 100;
+  };
+  # zram has no seek cost, so reading ahead of the page that faulted only wastes time
+  boot.kernel.sysctl."vm.page-cluster" = 0;
+
   catppuccin = {
     enable = true;
     autoEnable = false;
@@ -136,10 +150,30 @@ in
     extra-trusted-public-keys = [ "trev:I39N/EsnHkvfmsbx8RUW+ia5dOzojTQNCTzKYij1chU=" ];
     fallback = true;
     eval-cores = 0;
+    # Builds run make with -j$cores and nothing limits them by load, so the default of 32 jobs
+    # with all 32 threads each ran 17 C++ builds with up to 32 compilers each and OOM-killed
+    # the desktop session. This allows at most 64 compilers, mostly for one big package at
+    # a time. Both limits apply to each nix command, not across all of them.
+    max-jobs = 4;
+    cores = 16;
   };
-  # only give local builds CPU time when nothing else (e.g. chromium) wants it
-  # the cpu controller is enabled, so this has to be the cgroup cpu.idle rather than nix.daemonCPUSchedPolicy
-  systemd.services.nix-daemon.serviceConfig.CPUWeight = "idle";
+  systemd.services.nix-daemon.serviceConfig = {
+    # only give local builds CPU time when nothing else (e.g. chromium) wants it
+    # the cpu controller is enabled, so this has to be the cgroup cpu.idle rather than nix.daemonCPUSchedPolicy
+    CPUWeight = "idle";
+    # Builds run in the daemon's cgroup, so this limits all of them together, however many nix
+    # commands (e.g. several agents) start them. Over MemoryHigh, they're slowed down and
+    # pushed into zram; at MemoryMax, the kernel OOM-kills a build process instead of the
+    # session. MemorySwapMax keeps builds from filling the zram swap, so the session
+    # still has swap left. Out of the 78G of RAM, that leaves the CI VMs their 32G (ci.nix),
+    # and the session the rest and the zram swap.
+    MemoryHigh = "32G";
+    MemoryMax = "40G";
+    MemorySwapMax = "16G";
+    # a build OOM-killed at MemoryMax fails on its own, without stopping the daemon and every
+    # other build with it
+    OOMPolicy = "continue";
+  };
 
   nix.extraOptions = ''
     warn-dirty = false
