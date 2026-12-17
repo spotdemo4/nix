@@ -26,6 +26,7 @@ in
     attic-client
     bruno
     codex
+    datagrip
     fastfetch
     feh
     (pkgs.ffmpeg.override {
@@ -37,8 +38,7 @@ in
     grimblast
     heroic
     igsc
-    jetbrains.datagrip
-    jetbrains.idea
+    intellij-idea
     jq
     kdePackages.kdenlive
     libnotify
