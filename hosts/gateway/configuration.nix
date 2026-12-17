@@ -10,6 +10,7 @@
     ./hardware.nix
     ./containers.nix
     (self + /modules/nixos/podman-secrets)
+    (self + /modules/nixos/rayfish)
     (self + /modules/nixos/trev-proxy)
     (self + /modules/nixos/update)
   ];
@@ -102,6 +103,8 @@
     };
   };
   services.tailscale.enable = true;
+  # Coordinator of the Rayfish network, which it creates with `ray create` (see the module)
+  trev.rayfish.enable = true;
   users.groups.trev.gid = 1000;
   users.users.trev = {
     isNormalUser = true;
