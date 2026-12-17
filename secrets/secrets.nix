@@ -52,7 +52,6 @@ builtins.mapAttrs (_: secret: secret // { publicKeys = recipients secret.publicK
   "geolite.age".publicKeys = keys.local ++ [ keys.etc ];
   "openrouter.age".publicKeys = keys.local ++ [ keys.etc ];
   "pr-tracker-encryption-key.age".publicKeys = keys.local ++ [ keys.etc ];
-  "pr-tracker-jwt.age".publicKeys = keys.local ++ [ keys.etc ];
   "protonvpn-cobalt.age".publicKeys = keys.local ++ [ keys.etc ];
   "shields-github.age".publicKeys = keys.local ++ [ keys.etc ];
   "shlink.age".publicKeys = keys.local ++ [ keys.etc ];
