@@ -14,6 +14,7 @@ in
     ./ci.nix
     ./hardware.nix
     ./partition.nix
+    (self + /modules/nixos/rayfish)
     (self + /modules/nixos/update)
   ];
 
@@ -108,6 +109,11 @@ in
     oomd.enable = false;
     services."systemd-tmpfiles-clean".enable = false;
     timers."systemd-tmpfiles-clean".enable = false;
+  };
+
+  trev.rayfish = {
+    enable = true;
+    joinKeySecret = self + /secrets/rayfish-join.age;
   };
 
   trev.update = {

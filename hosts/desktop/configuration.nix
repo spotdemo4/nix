@@ -16,6 +16,7 @@ in
     (self + /modules/nixos/builders)
     (self + /modules/nixos/gnome-auth-agent)
     (self + /modules/nixos/niks3)
+    (self + /modules/nixos/rayfish)
     (self + /modules/nixos/update)
     inputs.trevdesk.nixosModules.default
     inputs.certv6.nixosModules.default
@@ -374,6 +375,10 @@ in
   };
 
   trev = {
+    rayfish = {
+      enable = true;
+      joinKeySecret = self + /secrets/rayfish-join.age;
+    };
     # x86_64-linux builds stay here
     builders = {
       enable = true;

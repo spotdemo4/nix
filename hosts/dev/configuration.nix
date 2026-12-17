@@ -21,6 +21,7 @@ in
     ./hardware.nix
     (self + /modules/nixos/niks3)
     (self + /modules/nixos/podman-secrets)
+    (self + /modules/nixos/rayfish)
     (self + /modules/nixos/update)
   ];
 
@@ -213,6 +214,10 @@ in
   };
 
   trev = {
+    rayfish = {
+      enable = true;
+      joinKeySecret = self + /secrets/rayfish-join.age;
+    };
     niks3.enable = true;
     update = {
       enable = true;

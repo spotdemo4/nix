@@ -131,6 +131,12 @@ builtins.mapAttrs (_: secret: secret // { publicKeys = recipients secret.publicK
     keys.laptop
   ];
 
+  # Rayfish network invite, for the hosts that join gateway's network (modules/nixos/rayfish)
+  "rayfish-join.age".publicKeys = keys.local ++ [
+    keys.bench
+    keys.dev
+  ];
+
   # local only
   "continue.age".publicKeys = keys.local;
   "mods.age".publicKeys = keys.local;

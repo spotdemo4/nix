@@ -5,7 +5,7 @@
 #
 #   coordinator:  sudo ray create --name <network>
 #                 sudo ray invite <network> create --reusable --expires 365d
-#   then put the invite in an agenix secret and point joinKeyFile at it on the other hosts.
+#   then encrypt the invite with agenix and point joinKeySecret at it on the other hosts.
 #
 # The network's secret key lives only in the coordinator's /etc/rayfish, so back it up:
 # losing it means creating a new network and minting a new invite for every host.
@@ -94,15 +94,25 @@ in
       '';
     };
 
-    joinKeyFile = lib.mkOption {
+    joinKeySecret = lib.mkOption {
       type = with lib.types; nullOr path;
       default = null;
-      example = "/run/agenix/rayfish-join";
+      example = lib.literalExpression "self + /secrets/rayfish-join.age";
       description = ''
-        File holding a reusable invite for the network, from
-        `ray invite <network> create --reusable` on the coordinator. When set, the host
-        joins the network at boot unless it's already a member. Leave it unset on the
-        coordinator, which creates the network itself.
+        agenix-encrypted reusable invite for the network, from
+        `ray invite <network> create --reusable` on the coordinator. When set, it's
+        decrypted to `age.secrets.rayfish-join` and used as joinKeyFile.
+      '';
+    };
+
+    joinKeyFile = lib.mkOption {
+      type = with lib.types; nullOr path;
+      default = if cfg.joinKeySecret != null then config.age.secrets.rayfish-join.path else null;
+      defaultText = lib.literalExpression "config.age.secrets.rayfish-join.path when joinKeySecret is set, else null";
+      description = ''
+        File holding a reusable invite for the network. When set, the host joins the
+        network at boot unless it's already a member. Leave it unset on the coordinator,
+        which creates the network itself.
       '';
     };
 
@@ -119,6 +129,10 @@ in
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ cfg.package ];
+
+    age.secrets = lib.mkIf (cfg.joinKeySecret != null) {
+      rayfish-join.file = cfg.joinKeySecret;
+    };
 
     # The daemon makes its config group-readable by this group, which upstream's installer
     # creates with groupadd. Without it the config falls back to root:root.
@@ -163,7 +177,11 @@ in
 
     systemd.services.rayfish-setup = lib.mkIf (cfg.joinKeyFile != null || cfg.trustPeers) {
       description = "Join the Rayfish network and trust its peers";
-      after = [ "rayfish.service" ];
+      # agenix decrypts in this service instead of at activation on hosts with sysusers
+      after = [
+        "rayfish.service"
+        "agenix-install-secrets.service"
+      ];
       requires = [ "rayfish.service" ];
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
