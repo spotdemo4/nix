@@ -91,7 +91,11 @@ in
         boundClaims.repository_owner = provider.owners;
       }) owners;
 
-      gc.enable = true;
+      # niks3 only collects by age, so this bounds the bucket's size
+      gc = {
+        enable = true;
+        olderThan = "336h"; # 14 days
+      };
     };
 
     systemd.services.niks3-gc.serviceConfig.TimeoutStartSec = "2h";
