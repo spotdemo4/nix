@@ -22,11 +22,19 @@ let
   # of memory, and without swap, which would thrash under the IO caps in configuration.nix.
   forgejoMemory = "8G";
 
+  # ubuntu-slim jobs run in small VMs of their own (1 vCPU, ~2 GB), so small jobs don't wait
+  # for the full slots. They have no cores of their own: they run on any of the LXC's, at a
+  # low CPU weight, so the full slots' jobs come first. Their 4 x 2.5 GB caps come on top of
+  # the full slots' 4 x 8 GB, which leaves the LXC's last 6 GB to nix-daemon and the shared
+  # runners.
+  slimWorkers = 4;
+
   # the Gitea runner's job containers run in slice, which sets the CPUs they get
   runner = slice: {
     enable = true;
     name = "builder";
-    labels = labels.gitea;
+    # ubuntu-slim is for the Forgejo microVMs, not these privileged host containers
+    labels = lib.filter (label: !labels.isSlim label) labels.gitea;
     capacity = 2;
     networks = [ "host" ];
     settings.container = {
@@ -69,7 +77,8 @@ in
     # The "system-" prefix nests the slices under system.slice, so its IO caps still apply
     slicePrefix = "system-runner-forgejo-";
     # Sparse, and each keeps at most dataDiskGiB - minFreeGiB between jobs: 4 x 32 GiB of
-    # the LXC's ~190 GB free
+    # the LXC's ~190 GB free, and the slim slots' 4 x 4 GiB
     dataDiskGiB = 64;
+    slim.slots = lib.genList (_: null) slimWorkers;
   };
 }

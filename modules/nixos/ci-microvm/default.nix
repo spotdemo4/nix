@@ -6,6 +6,8 @@
 #   builds with it, so the host's builds killed CI's.
 # - Each worker has a slot: cores of its own, so concurrent jobs can't starve each other's
 #   tests, and a memory cap of its own. It runs one VM at a time.
+# - Slim workers (`slim`) only take ubuntu-slim jobs, in small VMs of their own, so many
+#   small jobs can run at once without taking up the full workers, which don't take them.
 # - Workers ask Forgejo for waiting jobs they can take, and only start a VM for one, which
 #   runs `forgejo-runner one-job --handle` for exactly that job. Each VM gets a runner
 #   registration that Forgejo deletes after its one job, so a job that reads it can't use
@@ -43,16 +45,52 @@ let
 
   user = "ci-microvm";
   claims = "/run/ci-microvm";
-  slots = lib.imap1 (slot: cpus: { inherit slot cpus; }) cfg.slots;
+  labelSets = import (self + /lib/forgejo-runner/labels.nix) { inherit lib; };
+
+  # The full workers' settings are the module's own, and the slim workers' are under slim.
+  # Each pool's VM is evaluated once, and shared by its slots.
+  pools = map (pool: pool // { runner = vm pool; }) [
+    cfg
+    cfg.slim
+  ];
+  # The full slots come first, so they keep their numbers (and with them their state
+  # directories) when slim slots are added
+  slots = lib.imap1 (slot: { cpus, pool }: { inherit slot cpus pool; }) (
+    lib.concatMap (pool: map (cpus: { inherit cpus pool; }) pool.slots) pools
+  );
   unit = slot: "ci-microvm-${toString slot}";
   slice = slot: "${cfg.slicePrefix}${toString slot}";
+
+  # the CPU numbers in a cpuset list like 8-9,24-25
+  expandCpus =
+    cpus:
+    lib.concatMap (
+      range:
+      let
+        ends = map lib.toInt (lib.splitString "-" range);
+      in
+      lib.range (lib.head ends) (lib.last ends)
+    ) (lib.splitString "," cpus);
+  # A slice's cgroup, which nests in the slices its name's dash-separated prefixes name:
+  # system-runner.slice is in system.slice
+  sliceCgroup =
+    name:
+    let
+      parts = lib.splitString "-" name;
+    in
+    "/sys/fs/cgroup/"
+    + lib.concatStringsSep "/" (
+      lib.genList (i: "${lib.concatStringsSep "-" (lib.take (i + 1) parts)}.slice") (lib.length parts)
+    );
+  # the slice all the slots nest under, whose CPU time is all CI's
+  slotsCgroup = sliceCgroup (lib.removeSuffix "-" cfg.slicePrefix);
 
   # Each slot's VM is alone on a tap device, with a /30 of this /16
   subnet = "10.233.0.0/16";
   hostAddress = slot: "10.233.${toString slot}.1";
   guestAddress = slot: "10.233.${toString slot}.2";
   tap = slot: "ci-tap${toString slot}";
-  dataDiskMiB = cfg.dataDiskGiB * 1024;
+  dataDiskMiB = pool: pool.dataDiskGiB * 1024;
   # what the VMs may not reach through the host: private networks (the LAN, WireGuard
   # networks, tailnets), link-local addresses, multicast, and the other VMs
   privateRanges = [
@@ -65,10 +103,11 @@ let
   ];
 
   vm =
+    pool:
     (inputs.nixpkgs.lib.nixosSystem {
       specialArgs = {
         inherit inputs self;
-        inherit (cfg) minFreeGiB labels;
+        inherit (pool) minFreeGiB labels;
         hostCache = { inherit (cfg.hostCache) enable port publicKey; };
         # microvm.nix formats the data disk with its label, and gives the others serials
         disks = {
@@ -88,8 +127,8 @@ let
           boot.kernelModules = [ "kvm-amd" ];
           microvm = {
             hypervisor = "qemu";
-            vcpu = cfg.vcpus;
-            mem = cfg.memoryMiB;
+            vcpu = pool.vcpus;
+            mem = pool.memoryMiB;
             # QEMU drops root once it has opened the tap device, KVM and the disks
             inherit user;
             # The worker sets TAP to its slot's tap device, which it creates first
@@ -106,7 +145,7 @@ let
                 # the guest mounts it itself, with discard so freed space goes back to the
                 # sparse image
                 mountPoint = null;
-                size = dataDiskMiB;
+                size = dataDiskMiB pool;
                 # O_DIRECT (cache=none): the guest caches the disk itself, and the host's
                 # copy of what a job writes counts against the slot's memory cap, where
                 # pages being written back can't be reclaimed. A job writing GBs to the
@@ -136,7 +175,11 @@ let
     }).config.microvm.declaredRunner;
 
   worker =
-    { slot, cpus }:
+    {
+      slot,
+      cpus,
+      pool,
+    }:
     pkgs.writeShellApplication {
       name = "ci-microvm-worker-${toString slot}";
       runtimeInputs = with pkgs; [
@@ -151,13 +194,13 @@ let
       runtimeEnv = {
         URL = cfg.url;
         RUNNER_NAME = "${cfg.name}-${toString slot}";
-        LABELS = lib.concatStringsSep "," cfg.labels;
+        LABELS = lib.concatStringsSep "," pool.labels;
         REGISTRATION_TOKEN = cfg.registrationTokenFile;
         API_TOKEN = cfg.apiTokenFile;
         STATE = "/var/lib/${cfg.stateDirectory}/${toString slot}";
-        DATA_DISK_MIB = dataDiskMiB;
+        DATA_DISK_MIB = dataDiskMiB pool;
         CLAIMS = claims;
-        RUNNER = vm;
+        RUNNER = pool.runner;
         TAP = tap slot;
         HOST_ADDRESS = "${hostAddress slot}/30";
         GUEST_ADDRESS = "${guestAddress slot}/30";
@@ -166,12 +209,14 @@ let
         START_TIMEOUT = cfg.startTimeout;
         CPUS = if cpus == null then "" else cpus;
         CHECK_IDLE = lib.boolToString cfg.idleCores.enable;
+        IDLE_CPUS = if cfg.idleCores.cpus == null then "" else cfg.idleCores.cpus;
+        CI_CGROUP = if cfg.idleCores.cpus == null then "" else slotsCgroup;
         MAX_BUSY = cfg.idleCores.maxBusy;
         SAMPLE = cfg.idleCores.sampleSeconds;
         WAIT_WHILE = if cfg.waitWhile == null then "" else cfg.waitWhile;
         INTERVAL = cfg.pollInterval;
-        WORKERS = lib.length cfg.slots;
-        LAUNCHER = if cfg.launcher == null then "" else cfg.launcher;
+        WORKERS = lib.length slots;
+        LAUNCHER = if pool.launcher == null then "" else pool.launcher;
         PREPARE = "";
       };
       text = builtins.readFile ./worker.sh;
@@ -225,45 +270,25 @@ let
     iptables -w -t nat -X ci-microvm-nat 2>/dev/null || true
   '';
   firewallService = !config.networking.firewall.enable;
-in
-{
-  options.trev.ciMicrovm = {
-    enable = mkEnableOption "Forgejo CI jobs in per-job microVMs";
 
-    name = mkOption {
-      type = types.str;
-      default = config.networking.hostName;
-      description = "Name of the runners the VMs register, followed by their slot's number.";
-    };
-
-    url = mkOption {
-      type = types.str;
-      default = "https://trev.zip/";
-      description = "Forgejo instance the runners take jobs from.";
-    };
+  # Options of a pool of workers that take the same jobs in VMs of the same size
+  poolOptions = defaults: {
+    slots = mkOption (
+      {
+        type = types.listOf (types.nullOr types.str);
+        description = ''
+          One cpuset list per worker, which runs one VM at a time on those CPUs, or null for a
+          worker without cores of its own, whose VMs run on any of the host's CPUs, or on the
+          ones its {option}`launcher` picks.
+        '';
+      }
+      // lib.optionalAttrs (defaults ? slots) { default = defaults.slots; }
+    );
 
     labels = mkOption {
       type = types.listOf types.str;
-      default = (import (self + /lib/forgejo-runner/labels.nix) { inherit lib; }).forgejo;
+      default = defaults.labels;
       description = "Runner labels, in the registration form `name:docker://image`.";
-    };
-
-    registrationTokenFile = mkOption {
-      type = types.str;
-      description = "File with a `TOKEN=` line holding an instance-wide runner registration token.";
-    };
-
-    apiTokenFile = mkOption {
-      type = types.str;
-      description = "File with a `TOKEN=` line holding a `read:admin` token, to list waiting jobs.";
-    };
-
-    slots = mkOption {
-      type = types.listOf (types.nullOr types.str);
-      description = ''
-        One cpuset list per worker, which runs one VM at a time on those CPUs, or null for a
-        worker without cores of its own, whose {option}`launcher` picks them per VM.
-      '';
     };
 
     launcher = mkOption {
@@ -277,33 +302,36 @@ in
       '';
     };
 
-    slicePrefix = mkOption {
-      type = types.str;
-      default = "ci-";
-      description = "Prefix of the slot slices, followed by their number.";
-    };
-
     slotMemory = mkOption {
       type = types.str;
-      default = "8G";
+      default = defaults.slotMemory;
       description = "Memory cap of each slot, which its VM's memory and QEMU have to fit in.";
+    };
+
+    cpuWeight = mkOption {
+      type = types.nullOr (types.ints.between 1 10000);
+      default = defaults.cpuWeight or null;
+      description = ''
+        CPU weight of each slot's slice, or null for systemd's default of 100. It only matters
+        against the other slots under the same parent slice, on CPUs they share.
+      '';
     };
 
     vcpus = mkOption {
       type = types.ints.positive;
-      default = 4;
+      default = defaults.vcpus;
       description = "Virtual CPUs of each VM; the CPUs in its slot.";
     };
 
     memoryMiB = mkOption {
       type = types.ints.positive;
-      default = 7 * 1024;
+      default = defaults.memoryMiB;
       description = "Memory of each VM, leaving room for QEMU in the slot's cap.";
     };
 
     dataDiskGiB = mkOption {
       type = types.ints.positive;
-      default = 48;
+      default = defaults.dataDiskGiB;
       description = ''
         Size of each slot's sparse data disk, which holds each job's container (and with it
         the job's /nix store), and keeps podman's images and the actions caches between
@@ -313,102 +341,190 @@ in
 
     minFreeGiB = mkOption {
       type = types.ints.positive;
-      default = 32;
+      default = defaults.minFreeGiB;
       description = ''
         Free space on the data disk that each job starts with. Before a job, the guest
         removes all images when the disk has less, and then the actions caches if that
         wasn't enough.
       '';
     };
-
-    vhostNet = mkOption {
-      type = types.bool;
-      default = true;
-      description = "Whether the VMs' network goes through /dev/vhost-net, which needs it on the host.";
-    };
-
-    hostCache = {
-      enable = mkEnableOption "serving the host's Nix store to the VMs as a binary cache";
-
-      signKeyFile = mkOption {
-        type = types.str;
-        description = "File with the secret key that signs the host's store paths for the VMs.";
-      };
-
-      publicKey = mkOption {
-        type = types.str;
-        description = "Public key of {option}`signKeyFile`, which the VMs' jobs trust.";
-      };
-
-      port = mkOption {
-        type = types.port;
-        default = 5000;
-        description = "Port the cache listens on, open to the VMs only.";
-      };
-    };
-
-    stateDirectory = mkOption {
-      type = types.str;
-      default = "ci-microvm";
-      description = "Directory under /var/lib with each slot's disks and unused registration.";
-    };
-
-    pollInterval = mkOption {
-      type = types.ints.positive;
-      default = 10;
-      description = "Seconds a worker waits after finding no job it can take.";
-    };
-
-    jobTimeout = mkOption {
-      type = types.str;
-      default = "4h";
-      description = "How long a VM may run, longer than the runner's own 3 hour job timeout.";
-    };
-
-    startTimeout = mkOption {
-      type = types.ints.positive;
-      default = 300;
-      description = "Seconds a VM gets to take its job, after which it's shut down, such as when its guest can't read its disks.";
-    };
-
-    idleCores = {
-      enable = mkEnableOption "only starting jobs while the host leaves a slot's cores idle";
-
-      maxBusy = mkOption {
-        type = types.ints.between 0 100;
-        default = 25;
-        description = "Percent of the slot's cores the host may use for a worker to start a job.";
-      };
-
-      sampleSeconds = mkOption {
-        type = types.ints.positive;
-        default = 5;
-        description = "How long a worker samples its cores' use before starting a job.";
-      };
-    };
-
-    waitWhile = mkOption {
-      type = types.nullOr types.str;
-      default = null;
-      description = "Command that workers run before taking a job, starting none while it succeeds.";
-    };
-
-    idleCheck = mkOption {
-      type = types.package;
-      readOnly = true;
-      description = "Command that succeeds while no worker runs a VM, for updates to wait for.";
-    };
   };
+in
+{
+  # the full workers' settings are the module's own
+  options.trev.ciMicrovm =
+    poolOptions {
+      labels = labelSets.forgejo;
+      slotMemory = "8G";
+      vcpus = 4;
+      memoryMiB = 7 * 1024;
+      dataDiskGiB = 48;
+      minFreeGiB = 32;
+    }
+    // {
+      enable = mkEnableOption "Forgejo CI jobs in per-job microVMs";
+
+      name = mkOption {
+        type = types.str;
+        default = config.networking.hostName;
+        description = "Name of the runners the VMs register, followed by their slot's number.";
+      };
+
+      url = mkOption {
+        type = types.str;
+        default = "https://trev.zip/";
+        description = "Forgejo instance the runners take jobs from.";
+      };
+
+      registrationTokenFile = mkOption {
+        type = types.str;
+        description = "File with a `TOKEN=` line holding an instance-wide runner registration token.";
+      };
+
+      apiTokenFile = mkOption {
+        type = types.str;
+        description = "File with a `TOKEN=` line holding a `read:admin` token, to list waiting jobs.";
+      };
+
+      slicePrefix = mkOption {
+        type = types.str;
+        default = "ci-";
+        description = "Prefix of the slot slices, followed by their number.";
+      };
+
+      # Workers that only take ubuntu-slim jobs, in small VMs of their own. Their slots are
+      # numbered after the full slots'.
+      slim = poolOptions {
+        slots = [ ];
+        labels = labelSets.slim;
+        slotMemory = "2560M";
+        # they can share the full slots' CPUs, where the full slots' jobs come first
+        cpuWeight = 10;
+        vcpus = 1;
+        # QEMU's microvm machine hangs with exactly 2 GiB:
+        # https://github.com/microvm-nix/microvm.nix/issues/171
+        memoryMiB = 2000;
+        dataDiskGiB = 12;
+        minFreeGiB = 8;
+      };
+
+      vhostNet = mkOption {
+        type = types.bool;
+        default = true;
+        description = "Whether the VMs' network goes through /dev/vhost-net, which needs it on the host.";
+      };
+
+      hostCache = {
+        enable = mkEnableOption "serving the host's Nix store to the VMs as a binary cache";
+
+        signKeyFile = mkOption {
+          type = types.str;
+          description = "File with the secret key that signs the host's store paths for the VMs.";
+        };
+
+        publicKey = mkOption {
+          type = types.str;
+          description = "Public key of {option}`signKeyFile`, which the VMs' jobs trust.";
+        };
+
+        port = mkOption {
+          type = types.port;
+          default = 5000;
+          description = "Port the cache listens on, open to the VMs only.";
+        };
+      };
+
+      stateDirectory = mkOption {
+        type = types.str;
+        default = "ci-microvm";
+        description = "Directory under /var/lib with each slot's disks and unused registration.";
+      };
+
+      pollInterval = mkOption {
+        type = types.ints.positive;
+        default = 10;
+        description = "Seconds a worker waits after finding no job it can take.";
+      };
+
+      jobTimeout = mkOption {
+        type = types.str;
+        default = "4h";
+        description = "How long a VM may run, longer than the runner's own 3 hour job timeout.";
+      };
+
+      startTimeout = mkOption {
+        type = types.ints.positive;
+        default = 300;
+        description = "Seconds a VM gets to take its job, after which it's shut down, such as when its guest can't read its disks.";
+      };
+
+      idleCores = {
+        enable = mkEnableOption "only starting jobs while the host leaves a slot's cores idle";
+
+        cpus = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          example = "8-15,24-31";
+          description = ''
+            CPUs the workers sample, as a cpuset list, instead of each one its own slot's: for
+            slots that share CPUs, such as slim ones. Every slot's CPUs need to be among them.
+            The CPU time of the slice the slots nest under doesn't count as the host's use, so
+            nothing but the slots may run in it.
+          '';
+        };
+
+        maxBusy = mkOption {
+          type = types.ints.between 0 100;
+          default = 25;
+          description = "Percent of the sampled cores the host may use for a worker to start a job.";
+        };
+
+        sampleSeconds = mkOption {
+          type = types.ints.positive;
+          default = 5;
+          description = "How long a worker samples its cores' use before starting a job.";
+        };
+      };
+
+      waitWhile = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Command that workers run before taking a job, starting none while it succeeds.";
+      };
+
+      idleCheck = mkOption {
+        type = types.package;
+        readOnly = true;
+        description = "Command that succeeds while no worker runs a VM, for updates to wait for.";
+      };
+    };
 
   config = mkIf cfg.enable {
     assertions = [
       {
-        assertion = cfg.idleCores.enable -> !lib.elem null cfg.slots;
-        message = "trev.ciMicrovm.idleCores needs every slot to have cores of its own";
+        assertion = cfg.idleCores.enable -> lib.all ({ cpus, ... }: cpus != null) slots;
+        message = "trev.ciMicrovm.idleCores needs every slot, slim ones too, to have a cpuset";
+      }
+      {
+        assertion =
+          cfg.idleCores.cpus != null
+          -> lib.all (
+            { cpus, ... }:
+            cpus != null && lib.all (cpu: lib.elem cpu (expandCpus cfg.idleCores.cpus)) (expandCpus cpus)
+          ) slots;
+        message = "trev.ciMicrovm.idleCores.cpus needs to include every slot's CPUs";
+      }
+      {
+        assertion = cfg.idleCores.cpus != null -> lib.hasSuffix "-" cfg.slicePrefix;
+        message = "trev.ciMicrovm.idleCores.cpus needs a slicePrefix ending in a dash, so the slots nest in one slice";
       }
       {
         assertion = cfg.minFreeGiB < cfg.dataDiskGiB;
         message = "trev.ciMicrovm.minFreeGiB needs to be less than dataDiskGiB";
+      }
+      {
+        assertion = cfg.slim.minFreeGiB < cfg.slim.dataDiskGiB;
+        message = "trev.ciMicrovm.slim.minFreeGiB needs to be less than slim.dataDiskGiB";
       }
       {
         # it listens on every address, and only the firewall keeps the network out
@@ -449,13 +565,18 @@ in
       # Slots nest under a parent slice when their prefix names one, such as ci- in ci.slice
       slices = lib.listToAttrs (
         map (
-          { slot, cpus }:
+          {
+            slot,
+            cpus,
+            pool,
+          }:
           lib.nameValuePair (slice slot) {
             sliceConfig = {
-              MemoryMax = cfg.slotMemory;
+              MemoryMax = pool.slotMemory;
               MemorySwapMax = 0;
             }
-            // lib.optionalAttrs (cpus != null) { AllowedCPUs = cpus; };
+            // lib.optionalAttrs (cpus != null) { AllowedCPUs = cpus; }
+            // lib.optionalAttrs (pool.cpuWeight != null) { CPUWeight = pool.cpuWeight; };
           }
         ) slots
       );
@@ -466,7 +587,7 @@ in
       services =
         lib.listToAttrs (
           map (
-            { slot, cpus }:
+            { slot, ... }@slotConfig:
             lib.nameValuePair (unit slot) {
               description = "CI microVM worker ${toString slot}";
               wantedBy = [ "multi-user.target" ];
@@ -479,9 +600,7 @@ in
               environment.SLOT = toString slot;
               serviceConfig = {
                 Slice = "${slice slot}.slice";
-                ExecStart = lib.getExe (worker {
-                  inherit slot cpus;
-                });
+                ExecStart = lib.getExe (worker slotConfig);
                 StateDirectory = "${cfg.stateDirectory}/${toString slot}";
                 StateDirectoryMode = "0700";
                 Restart = "always";

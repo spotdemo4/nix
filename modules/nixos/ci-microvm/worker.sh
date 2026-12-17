@@ -6,9 +6,11 @@
 # GUEST_ADDRESS, GATEWAY (all empty for a VM that gets its address from the hypervisor),
 # JOB_TIMEOUT, START_TIMEOUT (seconds a VM gets to take its job), CPUS (cpuset list, or
 # empty), CHECK_IDLE (true to only start jobs while the host leaves the cores idle),
-# MAX_BUSY (percent), SAMPLE (seconds), WAIT_WHILE (a command, or empty), LAUNCHER (a command
-# prefix for the VM, or empty), PREPARE (a command that has to succeed before each VM starts,
-# or empty), INTERVAL and WORKERS are set by the Nix wrapper, and SLOT by the service.
+# IDLE_CPUS (cpuset list the check samples, or empty for CPUS), CI_CGROUP (cgroup directory
+# whose CPU time the check doesn't count as the host's, or empty), MAX_BUSY (percent), SAMPLE
+# (seconds), WAIT_WHILE (a command, or empty), LAUNCHER (a command prefix for the VM, or
+# empty), PREPARE (a command that has to succeed before each VM starts, or empty), INTERVAL
+# and WORKERS are set by the Nix wrapper, and SLOT by the service.
 #
 # It runs on Linux hosts (modules/nixos/ci-microvm) and macOS hosts (modules/darwin/ci-vz),
 # so the Linux-only parts (/proc/stat, the tap device) only run where they're configured.
@@ -16,9 +18,9 @@
 # writeShellApplication sets errexit, but command substitutions drop it without this.
 shopt -s inherit_errexit
 
-# expand a cpuset list like 8-9,24-25 into /proc/stat names
+# expand the cpuset list the idle check samples, like 8-9,24-25, into /proc/stat names
 cores=()
-IFS=, read -ra ranges <<<"$CPUS"
+IFS=, read -ra ranges <<<"${IDLE_CPUS:-$CPUS}"
 for range in "${ranges[@]}"; do
   for ((cpu = ${range%-*}; cpu <= ${range#*-}; cpu++)); do
     cores+=("cpu$cpu")
@@ -46,16 +48,31 @@ jiffies() {
   echo "$busy $total"
 }
 
-# succeeds when the host used at most MAX_BUSY percent of this worker's cores while
-# sampling; between jobs nothing of ours runs on them, so all of that use is the host's
+# prints the microseconds of CPU time that CI_CGROUP has used, or 0 without one
+ci_usage() {
+  if [[ -n $CI_CGROUP ]]; then
+    sed -n 's/^usage_usec //p' "$CI_CGROUP/cpu.stat"
+  else
+    echo 0
+  fi
+}
+
+# Succeeds when the host used at most MAX_BUSY percent of the sampled cores while
+# sampling. When they're only this worker's, nothing of ours runs on them between jobs, so
+# all of that use is the host's. When the workers share them, their VMs' use is CI_CGROUP's,
+# which isn't counted.
 cores_idle() {
   $CHECK_IDLE || return 0
-  local busy1 total1 busy2 total2
+  local busy1 total1 busy2 total2 ci1 ci2 host
   read -r busy1 total1 < <(jiffies)
+  ci1=$(ci_usage)
   sleep "$SAMPLE"
   read -r busy2 total2 < <(jiffies)
+  ci2=$(ci_usage)
   ((total2 > total1)) || return 1
-  (((busy2 - busy1) * 100 <= MAX_BUSY * (total2 - total1)))
+  # /proc/stat counts in USER_HZ, which is 100 a second on Linux: 10000 microseconds each
+  host=$((busy2 - busy1 - (ci2 - ci1) / 10000))
+  ((host * 100 <= MAX_BUSY * (total2 - total1)))
 }
 
 # succeeds while the host asks for no new jobs, such as before a suspend

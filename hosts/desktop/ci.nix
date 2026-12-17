@@ -4,9 +4,12 @@
 # - The VMs run on CCD1 (CPUs 8-15 and their SMT siblings), so games keep CCD0's L3 cache to
 #   themselves. They get high CPU priority there, so the desktop can't starve a running job:
 #   whatever else wants CCD1 mostly gets pushed onto CCD0.
-# - Each worker runs one VM at a time, on 2 cores of its own like the build host's.
-# - Workers only start a job while the desktop leaves their cores idle, and not once hypridle
-#   has marked the user idle (it suspends 25 minutes later), so jobs have time to finish.
+# - Each full worker runs one VM at a time, on 2 cores of its own like the build host's.
+# - Slim workers run ubuntu-slim jobs in small VMs (1 vCPU, ~2 GB) that can use any of CCD1,
+#   like the build host's, at a low CPU weight so the full slots' jobs come first.
+# - Workers only start a job while the desktop leaves CCD1 mostly idle, not counting the
+#   VMs' own use, and not once hypridle has marked the user idle (it suspends 25 minutes
+#   later), so jobs have time to finish.
 # - The runners take the same labels as the build host's, so the desktop picks up whatever
 #   the build host hasn't taken yet.
 {
@@ -25,6 +28,11 @@ let
     "14-15,30-31"
   ];
   slotMemoryGiB = 8;
+
+  # CCD1, which the slim slots share, and which the workers' idle check samples
+  ccd1 = "8-15,24-31";
+  slimWorkers = 4;
+  slimSlotMemoryMiB = 2560;
 
   # Workers run as root, so they can read hypridle's idle file in the user's private
   # runtime directory, which the hypridle home-manager module keeps there while idle.
@@ -57,7 +65,16 @@ in
     slicePrefix = "ci-";
     # where the slots' data disks already are
     stateDirectory = "desktop-ci";
-    idleCores.enable = true;
+    slim = {
+      slots = lib.genList (_: ccd1) slimWorkers;
+      slotMemory = "${toString slimSlotMemoryMiB}M";
+    };
+    # The slim VMs share the full slots' cores, so each worker checking only its own cores
+    # would take the other workers' VMs for the desktop's use
+    idleCores = {
+      enable = true;
+      cpus = ccd1;
+    };
     waitWhile = lib.getExe suspendComing;
     hostCache = {
       enable = true;
@@ -70,9 +87,12 @@ in
   # to user.slice (the desktop session) and system.slice, which both have the default 100.
   # 10x the default CPU weight, and a memory cap so jobs can't push the desktop into OOM.
   # There's no MemoryHigh here: throttling is shared by every slot under it, so one job
-  # stuck over it stalled all of them. The slots' own caps add up to this one.
+  # stuck over it stalled all of them. The slots' own caps add up to this one: 4 x 8 GB and
+  # 4 x 2.5 GB of the desktop's 78 GiB.
   systemd.slices.ci.sliceConfig = {
     CPUWeight = 1000;
-    MemoryMax = "${toString (lib.length slotCPUs * slotMemoryGiB)}G";
+    MemoryMax = "${
+      toString (lib.length slotCPUs * slotMemoryGiB * 1024 + slimWorkers * slimSlotMemoryMiB)
+    }M";
   };
 }

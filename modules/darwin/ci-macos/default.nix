@@ -129,6 +129,8 @@ let
       START_TIMEOUT = cfg.startTimeout;
       CPUS = "";
       CHECK_IDLE = "false";
+      IDLE_CPUS = "";
+      CI_CGROUP = "";
       MAX_BUSY = 0;
       SAMPLE = 0;
       WAIT_WHILE = "";
