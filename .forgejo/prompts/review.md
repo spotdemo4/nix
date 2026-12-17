@@ -15,7 +15,7 @@ Review this pull request.
 - Changes that could lock a host out or take it offline once deployed, such as to its network, firewall, SSH, boot or users.
 - Secrets that reach the Nix store or logs instead of being read from agenix at runtime, and changes to `secrets/secrets.nix` that add or remove the wrong recipients.
 - Impure evaluation, import from derivation, and options without types or descriptions in the modules.
-- Missing or outdated documentation in `.github/README.md` and `CONTRIBUTING.md`.
+- Missing or outdated documentation in `README.md` and `CONTRIBUTING.md`.
 - Workflow changes that would fail `zizmor` or `forgejo-runner validate`.
 
 Skip style nits that `nix fmt`, or the linters in `nix flake check` would catch, and do not restate what the pull request already explains.
