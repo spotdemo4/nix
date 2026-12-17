@@ -39,3 +39,7 @@ bash -s (host | server)
 - [quadlet-nix](https://seiarotg.github.io/quadlet-nix/)
 - [systemd.unit](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html)
 - [podman-systemd.unit](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
+
+## contributing
+
+see [CONTRIBUTING.md](/CONTRIBUTING.md) for requirements and getting started

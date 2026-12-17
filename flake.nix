@@ -225,6 +225,7 @@
     trevpkgs.libs.mkFlake (
       system: pkgs: {
 
+        # nixos-rebuild switch --flake .#<host>
         nixosConfigurations = nixpkgs.lib.mapAttrs (
           hostname: _:
           nixpkgs.lib.nixosSystem {
@@ -253,6 +254,7 @@
           }
         ) (nixpkgs.lib.filterAttrs (hostname: _: !isDarwin hostname) hosts);
 
+        # darwin-rebuild switch --flake .#<host>
         darwinConfigurations = nixpkgs.lib.mapAttrs (
           hostname: _:
           nix-darwin.lib.darwinSystem {
@@ -270,9 +272,10 @@
           }
         ) (nixpkgs.lib.filterAttrs (hostname: _: isDarwin hostname) hosts);
 
+        # nix develop [#...]
         devShells = {
           default = pkgs.mkShell {
-            shellHook = pkgs.shellhook.ref;
+            shellHook = pkgs.trev.shellhook.ref;
             packages = with pkgs; [
               podlet
               (pkgs.writeShellApplication {
@@ -284,40 +287,58 @@
                 text = builtins.readFile ./lib/agenix/secret.sh;
               })
 
-              # lint
+              # nix
               nixd
               nil
-              lua
-              shellcheck
-              pyright
-              action-validator
-              zizmor
-
-              # format
               nixfmt
-              ruff
-              oxfmt
+              statix
+              deadnix
+
+              vscode-json-languageserver # json
+              yaml-language-server # yaml
+              tombi # toml
+              lua # lua
+              shellcheck # shell
+              ruff # python
+              pyright # python
+              action-validator # actions
+              zizmor # actions
+              oxfmt # format
+
+              # util
               treefmt
             ];
           };
 
           update = pkgs.mkShell {
             packages = with pkgs; [
-              renovate
+              trev.renovate
               nodejs_24
             ];
           };
 
           vulnerable = pkgs.mkShell {
             packages = with pkgs; [
-              flake-checker
-              zizmor
+              flake-checker # nix
+              zizmor # actions
             ];
           };
         };
 
-        checks = pkgs.mkChecks {
-          format = {
+        # nix flake check
+        checks = pkgs.trev.libs.mkChecks {
+          nix-lint = {
+            root = ./.;
+            filter = file: file.hasExt "nix";
+            packages = with pkgs; [
+              deadnix
+            ];
+            script = ''
+              deadnix --fail .
+            '';
+          };
+
+          config = {
             root = ./.;
             filter =
               file:
@@ -382,7 +403,7 @@
             '';
           };
 
-          workflows = {
+          actions-fj = {
             root = ./.forgejo/workflows;
             filter = file: file.hasExt "yaml";
             packages = with pkgs; [
@@ -455,11 +476,11 @@
               '';
             };
 
-          renovate = {
+          renovate-fj = {
             root = ./.forgejo;
-            fileset = ./.forgejo/renovate.jsonc;
+            files = ./.forgejo/renovate.jsonc;
             packages = with pkgs; [
-              renovate
+              trev.renovate
             ];
             script = ''
               renovate-config-validator renovate.jsonc
@@ -467,11 +488,12 @@
           };
         };
 
+        # nix fmt
         formatter = pkgs.treefmt.withConfig {
           configFile = ./treefmt.toml;
           runtimeInputs = with pkgs; [
-            oxfmt
             nixfmt
+            oxfmt
             ruff
           ];
         };

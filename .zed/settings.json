@@ -1,19 +1,24 @@
 {
+  "semantic_tokens": "combined",
   "prettier": {
     "allowed": false
   },
+  "file_types": {
+    "Shell Script": [".envrc*"]
+  },
+  "read_only_files": ["flake.lock", "..."],
   "lsp": {
     "nixd": {
       "settings": {
         "nixpkgs": {
-          "expr": "(builtins.getFlake (builtins.toString ./.)).outputs.nixpkgs.${builtins.currentSystem}"
+          "expr": "(builtins.getFlake \"git+file://${builtins.toString ./.}\").outputs.nixpkgs.${builtins.currentSystem}"
         },
         "options": {
           "nixos": {
-            "expr": "(builtins.getFlake (builtins.toString ./.)).nixosConfigurations.desktop.options"
+            "expr": "(builtins.getFlake \"git+file://${builtins.toString ./.}\").nixosConfigurations.desktop.options"
           },
           "home-manager": {
-            "expr": "(builtins.getFlake (builtins.toString ./.)).nixosConfigurations.desktop.options.home-manager.users.type.getSubOptions []"
+            "expr": "(builtins.getFlake \"git+file://${builtins.toString ./.}\").nixosConfigurations.desktop.options.home-manager.users.type.getSubOptions []"
           }
         },
         "formatting": {
@@ -22,11 +27,9 @@
       }
     },
     "oxfmt": {
-      "initialization_options": {
-        "settings": {
-          "fmt.configPath": null,
-          "run": "onSave"
-        }
+      "binary": {
+        "path": "oxfmt",
+        "arguments": ["--lsp"]
       }
     },
     "json-language-server": {
@@ -47,120 +50,64 @@
     }
   },
   "languages": {
+    "JSON": {
+      "format_on_save": "on",
+      "language_servers": ["json-language-server", "oxfmt"],
+      "formatter": [{ "language_server": { "name": "oxfmt" } }]
+    },
+    "JSONC": {
+      "format_on_save": "on",
+      "language_servers": ["json-language-server", "oxfmt"],
+      "formatter": [{ "language_server": { "name": "oxfmt" } }]
+    },
+    "Markdown": {
+      "format_on_save": "on",
+      "language_servers": ["oxfmt"],
+      "formatter": [{ "language_server": { "name": "oxfmt" } }]
+    },
+    "YAML": {
+      "format_on_save": "on",
+      "language_servers": ["yaml-language-server", "oxfmt"],
+      "formatter": [{ "language_server": { "name": "oxfmt" } }]
+    },
+    "TOML": {
+      "format_on_save": "on",
+      "language_servers": ["tombi", "oxfmt"],
+      "formatter": [{ "language_server": { "name": "oxfmt" } }]
+    },
     "Nix": {
       "format_on_save": "on",
       "language_servers": ["nixd"],
-      "formatter": [
-        {
-          "language_server": {
-            "name": "nixd"
-          }
-        }
-      ]
+      "formatter": [{ "language_server": { "name": "nixd" } }]
     },
     "TypeScript": {
       "format_on_save": "on",
       "language_servers": ["typescript-ls", "oxlint", "oxfmt", "tailwindcss-language-server"],
       "formatter": [
-        {
-          "language_server": {
-            "name": "oxfmt"
-          }
-        },
-        {
-          "code_action": "source.fixAll.oxc"
-        }
+        { "language_server": { "name": "oxfmt" } },
+        { "code_action": "source.fixAll.oxc" }
       ]
     },
     "TSX": {
       "format_on_save": "on",
       "language_servers": ["typescript-ls", "oxlint", "oxfmt", "tailwindcss-language-server"],
       "formatter": [
-        {
-          "language_server": {
-            "name": "oxfmt"
-          }
-        },
-        {
-          "code_action": "source.fixAll.oxc"
-        }
+        { "language_server": { "name": "oxfmt" } },
+        { "code_action": "source.fixAll.oxc" }
       ]
     },
     "JavaScript": {
       "format_on_save": "on",
       "language_servers": ["typescript-ls", "oxlint", "oxfmt", "tailwindcss-language-server"],
       "formatter": [
-        {
-          "language_server": {
-            "name": "oxfmt"
-          }
-        },
-        {
-          "code_action": "source.fixAll.oxc"
-        }
-      ]
-    },
-    "JSON": {
-      "format_on_save": "on",
-      "formatter": [
-        {
-          "language_server": {
-            "name": "oxfmt"
-          }
-        }
-      ]
-    },
-    "JSONC": {
-      "format_on_save": "on",
-      "formatter": [
-        {
-          "language_server": {
-            "name": "oxfmt"
-          }
-        }
-      ]
-    },
-    "Markdown": {
-      "format_on_save": "on",
-      "formatter": [
-        {
-          "language_server": {
-            "name": "oxfmt"
-          }
-        }
-      ]
-    },
-    "YAML": {
-      "format_on_save": "on",
-      "formatter": [
-        {
-          "language_server": {
-            "name": "oxfmt"
-          }
-        }
+        { "language_server": { "name": "oxfmt" } },
+        { "code_action": "source.fixAll.oxc" }
       ]
     },
     "Python": {
       "format_on_save": "on",
       "language_servers": ["pyright", "ruff"],
-      "formatter": [
-        {
-          "language_server": {
-            "name": "ruff"
-          }
-        }
-      ]
-    },
-    "TOML": {
-      "format_on_save": "on",
-      "language_servers": ["tombi", "oxfmt"],
-      "formatter": [
-        {
-          "language_server": {
-            "name": "oxfmt"
-          }
-        }
-      ]
+      "formatter": [{ "language_server": { "name": "ruff" } }]
     }
   }
 }

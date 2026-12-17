@@ -11,6 +11,7 @@ on:
         type: boolean
         default: false
 
+# yaml-language-server-disable is not allowed
 enable-openid-connect: true
 
 jobs:

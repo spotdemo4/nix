@@ -1,13 +1,13 @@
 #:schema https://www.schemastore.org/treefmt.json
 
+[formatter.nixfmt]
+command = "nixfmt"
+includes = ["*.nix"]
+
 [formatter.oxfmt]
 command = "oxfmt"
 options = ["--write"]
 includes = ["*.json", "*.jsonc", "*.yaml", "*.toml", "*.md", "*.mjs", "*.ts", "*.tsx"]
-
-[formatter.nix]
-command = "nixfmt"
-includes = ["*.nix"]
 
 [formatter.ruff]
 command = "ruff"

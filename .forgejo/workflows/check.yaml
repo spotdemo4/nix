@@ -1,21 +1,24 @@
 name: check
 
 on:
-  push:
-    branches: ["main"]
   pull_request:
+    branches: ["main"]
+  push:
     branches: ["main"]
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref }}
 
+# yaml-language-server-disable is not allowed
 enable-openid-connect: true
 
 jobs:
   check:
     # zizmor: ignore[excessive-permissions]
     runs-on: ubuntu-26.04
+    # Fail a hung job well before Forgejo's 3-hour limit.
+    timeout-minutes: 150
     steps:
       - name: Initialize
         uses: spotdemo4/nix-init@76bd6132fcafcb50c3b09e5f6df738384350991f # v1.87.0
@@ -23,7 +26,7 @@ jobs:
           github_token: ${{ secrets.GH_TOKEN }}
           niks3_url: https://niks3.trev.zip
 
-      - name: Run checks
+      - name: Check
         run: nix flake check
 
   notify:

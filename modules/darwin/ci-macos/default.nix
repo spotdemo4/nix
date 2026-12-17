@@ -22,7 +22,6 @@
   config,
   lib,
   pkgs,
-  self,
   ...
 }:
 let

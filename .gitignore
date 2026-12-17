@@ -1,10 +1,12 @@
 /.env
-/.envrc
+/.envrc.local
 
-# ai
-/.agents/
-/.codex/
-/.claude/
+# agents
+/.agents/*
+!/.agents/skills/
+/.claude/*
+!/.claude/skills
+.codex/
 
 # nix
 /result*
