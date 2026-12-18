@@ -187,7 +187,7 @@
 
     # tangled cli
     tg = {
-      url = "github:alyraffauf/tg/v0.13.0";
+      url = "github:alyraffauf/tg/v0.14.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 

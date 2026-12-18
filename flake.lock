@@ -257,6 +257,23 @@
         "type": "github"
       }
     },
+    "deslop-please": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797494460,
+        "narHash": "sha256-2PMdXnowFaN6Yu9RRt7ebJ4aj9dereJhphzXENFe8gY=",
+        "owner": "deterministic-machines",
+        "repo": "deslop-please",
+        "rev": "a2945f2f1b6414fd4e32accdaa9fa232b7be67a4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "deterministic-machines",
+        "ref": "v0.3.0",
+        "repo": "deslop-please",
+        "type": "github"
+      }
+    },
     "determinate": {
       "inputs": {
         "determinate-nixd-aarch64-darwin": "determinate-nixd-aarch64-darwin",
@@ -1001,56 +1018,6 @@
         "type": "github"
       }
     },
-    "pyproject-build-systems": {
-      "inputs": {
-        "nixpkgs": [
-          "tg",
-          "nixpkgs"
-        ],
-        "pyproject-nix": [
-          "tg",
-          "pyproject-nix"
-        ],
-        "uv2nix": [
-          "tg",
-          "uv2nix"
-        ]
-      },
-      "locked": {
-        "lastModified": 1794012432,
-        "narHash": "sha256-zBKFTg7tEGApNt+CEKI5+WNNomD5MZqYNBr+r6/Bmdg=",
-        "owner": "pyproject-nix",
-        "repo": "build-system-pkgs",
-        "rev": "bdbc5f8dd2ad6136bb2ccecb14f6ec343965b194",
-        "type": "github"
-      },
-      "original": {
-        "owner": "pyproject-nix",
-        "repo": "build-system-pkgs",
-        "type": "github"
-      }
-    },
-    "pyproject-nix": {
-      "inputs": {
-        "nixpkgs": [
-          "tg",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1793820880,
-        "narHash": "sha256-NUMabnvaL/0Ah9WM9pBMXEp+dQjMSYjezZ/fNjXouLQ=",
-        "owner": "pyproject-nix",
-        "repo": "pyproject.nix",
-        "rev": "d43f0e74444c1f266c640fc49ce6ce6fb69d33c3",
-        "type": "github"
-      },
-      "original": {
-        "owner": "pyproject-nix",
-        "repo": "pyproject.nix",
-        "type": "github"
-      }
-    },
     "quadlet-nix": {
       "locked": {
         "lastModified": 1796575557,
@@ -1237,27 +1204,25 @@
     },
     "tg": {
       "inputs": {
+        "deslop-please": "deslop-please",
         "flake-parts": "flake-parts_3",
         "git-hooks-nix": "git-hooks-nix_2",
         "nixpkgs": [
           "nixpkgs"
         ],
-        "pyproject-build-systems": "pyproject-build-systems",
-        "pyproject-nix": "pyproject-nix",
-        "treefmt-nix": "treefmt-nix_2",
-        "uv2nix": "uv2nix"
+        "treefmt-nix": "treefmt-nix_2"
       },
       "locked": {
-        "lastModified": 1797614123,
-        "narHash": "sha256-bSZQvDrLNNAJDj2T8JcylPHiF3U7lmCiNUJD1rG3W9c=",
+        "lastModified": 1797631674,
+        "narHash": "sha256-O4f8CkYTJ/mDYt/WKeFqS8Yzi6qmGijWc88XWIt7AFw=",
         "owner": "alyraffauf",
         "repo": "tg",
-        "rev": "e4c034597154419d8075dad98e8c92352815cce0",
+        "rev": "50b969b73adfeca81f461d82418310e92e274416",
         "type": "github"
       },
       "original": {
         "owner": "alyraffauf",
-        "ref": "v0.13.0",
+        "ref": "v0.14.0",
         "repo": "tg",
         "type": "github"
       }
@@ -1423,31 +1388,6 @@
       "original": {
         "owner": "spotdemo4",
         "repo": "trevpkgs",
-        "type": "github"
-      }
-    },
-    "uv2nix": {
-      "inputs": {
-        "nixpkgs": [
-          "tg",
-          "nixpkgs"
-        ],
-        "pyproject-nix": [
-          "tg",
-          "pyproject-nix"
-        ]
-      },
-      "locked": {
-        "lastModified": 1793272761,
-        "narHash": "sha256-3CE1CEwprYlHRlRVkXDkhqec0jjF9Cti7tdk8vVDsCM=",
-        "owner": "pyproject-nix",
-        "repo": "uv2nix",
-        "rev": "c361746c7d630d98b972378290547c8d35542a7a",
-        "type": "github"
-      },
-      "original": {
-        "owner": "pyproject-nix",
-        "repo": "uv2nix",
         "type": "github"
       }
     },
