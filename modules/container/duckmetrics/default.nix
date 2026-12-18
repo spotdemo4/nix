@@ -31,7 +31,7 @@ in
 {
   options.trev.containers.duckmetrics = {
     enable = mkEnableOption "the DuckMetrics container";
-    image = mkImageOption "trev.zip/llc/duckmetrics:3.0.3@sha256:96b10817db881d2b9ff5c406d18d56d7140555270fcc872247f3089906198e9a";
+    image = mkImageOption "trev.zip/llc/duckmetrics:3.0.5@sha256:117dfe3c2885c7cd9061d105379d05912a4914d6fa19c88064b276339991115c";
 
     prometheusConfigFile = mkOption {
       type = types.path;
