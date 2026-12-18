@@ -110,7 +110,7 @@
 
     # trevbar
     trevbar = {
-      url = "github:spotdemo4/trevbar/v0.9.0";
+      url = "github:spotdemo4/trevbar/v0.9.1";
       inputs = {
         systems.follows = "systems";
         nixpkgs.follows = "nixpkgs";
