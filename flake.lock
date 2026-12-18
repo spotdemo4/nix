@@ -1248,16 +1248,16 @@
         "uv2nix": "uv2nix"
       },
       "locked": {
-        "lastModified": 1797537390,
-        "narHash": "sha256-thgackKFITHArJTIuk9IBhydw7qvoJnzfJh1J2rsCMk=",
+        "lastModified": 1797614123,
+        "narHash": "sha256-bSZQvDrLNNAJDj2T8JcylPHiF3U7lmCiNUJD1rG3W9c=",
         "owner": "alyraffauf",
         "repo": "tg",
-        "rev": "c0fcab7cdc56cd3b9e0c482586ad2df5079873a6",
+        "rev": "e4c034597154419d8075dad98e8c92352815cce0",
         "type": "github"
       },
       "original": {
         "owner": "alyraffauf",
-        "ref": "v0.12.0",
+        "ref": "v0.13.0",
         "repo": "tg",
         "type": "github"
       }
