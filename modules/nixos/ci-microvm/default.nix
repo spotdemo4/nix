@@ -19,9 +19,10 @@
 # - With authorizedKeys, the VMs run an SSH server on their address, for a look at a job
 #   that seems stuck: `ci-ssh-proxy <slot>` on the host connects to it, for ssh's
 #   ProxyCommand (see modules/home-manager/ssh).
-# - A worker also shuts its VM down when the guest hasn't taken its job within startTimeout,
-#   such as when it couldn't read its disks, which would otherwise hold the worker until
-#   jobTimeout.
+# - A worker also shuts its VM down when the guest hasn't started its runner within
+#   startTimeout, such as when it missed one of its devices, or when the runner hasn't taken
+#   the job by then, which would otherwise hold the worker until jobTimeout. Workers only
+#   coordinate with the others on their host, so another host's VM may take the job.
 # - The VMs reach the internet through NAT, but not the host, private networks (the LAN, a
 #   WireGuard network, a tailnet) or each other.
 # - With hostCache, the host serves its Nix store as a binary cache to the VMs (and only to
@@ -498,7 +499,7 @@ in
       startTimeout = mkOption {
         type = types.ints.positive;
         default = 300;
-        description = "Seconds a VM gets to take its job, after which it's shut down, such as when its guest can't read its disks.";
+        description = "Seconds a VM gets to start its runner and take its job, after which it's shut down, such as when its guest missed one of its devices.";
       };
 
       idleCores = {

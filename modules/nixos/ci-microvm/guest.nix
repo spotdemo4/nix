@@ -14,7 +14,9 @@
 #   (runner.json), the handle of the job to take, and with a static network, the VM's
 #   address and gateway.
 # - status.img: the guest writes `started` there once its runner may have used its
-#   registration, then `exit N` with the exit status of `forgejo-runner one-job`.
+#   registration, then `exit N` with the exit status of `forgejo-runner one-job`. The worker
+#   reads it while the VM runs too, and shuts down a VM that hasn't started its runner in
+#   time.
 #
 # The worker passes the rest as specialArgs:
 # - minFreeGiB: the free space on the data disk that each job starts with.

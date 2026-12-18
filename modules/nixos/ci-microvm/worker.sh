@@ -4,7 +4,7 @@
 # files), STATE (the slot's state directory), DATA_DISK_MIB (the data disk's size), CLAIMS
 # (directory shared by the workers), RUNNER (the VM's runner), TAP, HOST_ADDRESS,
 # GUEST_ADDRESS, GATEWAY (all empty for a VM that gets its address from the hypervisor),
-# JOB_TIMEOUT, START_TIMEOUT (seconds a VM gets to take its job), CPUS (cpuset list, or
+# JOB_TIMEOUT, START_TIMEOUT (seconds a VM gets to start its runner and take its job), CPUS (cpuset list, or
 # empty), CHECK_IDLE (true to only start jobs while the host leaves the cores idle),
 # IDLE_CPUS (cpuset list the check samples, or empty for CPUS), CI_CGROUP (cgroup directory
 # whose CPU time the check doesn't count as the host's, or empty), MAX_BUSY (percent), SAMPLE
@@ -142,6 +142,12 @@ runner_deleted() {
   [[ $code == 404 ]]
 }
 
+# Prints the line the guest last reported on the status disk: nothing before its runner has
+# started, then `started`, then `exit N`
+guest_status() {
+  head -n 1 "$STATE/status.img" | tr -d '\0' | sed 's/ *$//'
+}
+
 # Registers a runner that Forgejo deletes after it has run one job, unless the last VM left
 # one unused. A job can read its VM's registration, so each one only ever reaches one job.
 register() {
@@ -262,9 +268,17 @@ run_vm() {
       if runner_deleted; then
         echo "Forgejo deleted the runner of job $handle, so the job is over"
         deleted_at=$SECONDS
+      elif ((SECONDS - started_at >= START_TIMEOUT)) && [[ -z $(guest_status) ]]; then
+        # A guest whose runner never starts, such as one that missed one of its devices, would
+        # otherwise hold the worker until JOB_TIMEOUT. Its runner can't have taken the job,
+        # whether or not the job is still waiting: another host's VM may have taken it. Its
+        # registration stays unused.
+        echo "The VM for job $handle didn't start its runner within $START_TIMEOUT seconds, so shutting it down" >&2
+        shut_down=true
+        shutdown_vm
       elif ! $left_waiting && ((SECONDS - started_at >= START_TIMEOUT)); then
-        # A guest whose runner never starts, such as one that couldn't read its disks, would
-        # otherwise hold the worker until JOB_TIMEOUT. Its registration stays unused.
+        # A runner that started but doesn't take its job would otherwise hold the worker
+        # until JOB_TIMEOUT
         waiting=0
         job_waiting "$handle" || waiting=$?
         if ((waiting == 0)); then
@@ -286,7 +300,7 @@ run_vm() {
     vm_status=busy
     return
   fi
-  vm_status=$(head -n 1 "$STATE/status.img" | tr -d '\0' | sed 's/ *$//')
+  vm_status=$(guest_status)
   # Whatever the guest reported as it went down, its registration is used up
   if [[ -n $deleted_at && $vm_status != "exit 0" ]]; then
     vm_status=over

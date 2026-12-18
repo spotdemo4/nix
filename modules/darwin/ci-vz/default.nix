@@ -335,7 +335,7 @@ in
     startTimeout = mkOption {
       type = types.ints.positive;
       default = 300;
-      description = "Seconds a VM gets to take its job, after which it's shut down, such as when its guest can't read its disks.";
+      description = "Seconds a VM gets to start its runner and take its job, after which it's shut down, such as when its guest missed one of its devices.";
     };
 
     idleCheck = mkOption {

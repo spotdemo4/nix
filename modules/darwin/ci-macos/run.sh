@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Runs the job's macOS VM with the interface worker.sh expects of microvm.nix's runners: from
 # the worker's state directory (the working directory), with the job in input.img, and the
-# guest's report written to status.img once the VM is gone.
+# guest's report copied to status.img, where the worker reads it while the VM runs too.
 #
 # The VM is a fresh clone of the image, deleted afterwards. It shares two folders with the
 # guest: input/, read-only, with the job script (./job.sh), input.img's registration and
@@ -59,6 +59,8 @@ while kill -0 "$vm" 2>/dev/null; do
   if ! $started; then
     if [[ -s status/status ]]; then
       started=true
+      # the worker shuts down a VM whose runner hasn't started within START_TIMEOUT
+      head -n 1 status/status >status.img
     elif ((SECONDS > deadline)); then
       echo "The VM didn't start its job within $START_TIMEOUT seconds" >&2
       stop
