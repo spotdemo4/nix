@@ -321,9 +321,9 @@ in
     };
 
     pollInterval = mkOption {
-      type = types.ints.positive;
+      type = types.ints.between 1 30;
       default = 10;
-      description = "Seconds a worker waits after finding no job it can take.";
+      description = "Seconds a worker waits after finding no job it can take. A worker also checks its VM's runner this often, which has to leave time for its requests within the minute Forgejo keeps a runner online after its last request, so a runner that took its job is seen online.";
     };
 
     jobTimeout = mkOption {

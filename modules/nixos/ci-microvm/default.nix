@@ -22,7 +22,8 @@
 # - A worker also shuts its VM down when the guest hasn't started its runner within
 #   startTimeout, such as when it missed one of its devices, or when the runner hasn't taken
 #   the job by then, which would otherwise hold the worker until jobTimeout. Workers only
-#   coordinate with the others on their host, so another host's VM may take the job.
+#   coordinate with the others on their host, so another host's VM may take the job. Once
+#   it has, a VM whose runner never reached Forgejo is shut down too.
 # - The VMs reach the internet through NAT, but not the host, private networks (the LAN, a
 #   WireGuard network, a tailnet) or each other.
 # - With hostCache, the host serves its Nix store as a binary cache to the VMs (and only to
@@ -485,9 +486,9 @@ in
       };
 
       pollInterval = mkOption {
-        type = types.ints.positive;
+        type = types.ints.between 1 30;
         default = 10;
-        description = "Seconds a worker waits after finding no job it can take.";
+        description = "Seconds a worker waits after finding no job it can take. A worker also checks its VM's runner this often, which has to leave time for its requests within the minute Forgejo keeps a runner online after its last request, so a runner that took its job is seen online.";
       };
 
       jobTimeout = mkOption {

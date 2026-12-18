@@ -142,6 +142,18 @@ runner_deleted() {
   [[ $code == 404 ]]
 }
 
+# Prints the status Forgejo gives the runner of the slot's registration: offline until the
+# runner first asks Forgejo for anything, idle or active while it keeps asking, as a runner
+# does all through its job, and offline again a minute after it stops. Fails when Forgejo
+# couldn't be asked, or has deleted the runner.
+runner_status() {
+  local id
+  id=$(jq -r '.id // 0' "$STATE/runner.json" 2>/dev/null) || return 1
+  ((id > 0)) || return 1
+  curl -fsS --max-time 30 -H @<(auth_header) "${URL}api/v1/admin/actions/runners/$id" |
+    jq -er .status
+}
+
 # Prints the line the guest last reported on the status disk: nothing before its runner has
 # started, then `started`, then `exit N`
 guest_status() {
@@ -226,7 +238,11 @@ run_vm() {
   local handle=$1 input launcher status=0 sleeper finished deleted_at='' shut_down=false
   # Whether the job has stopped waiting since the VM started: its runner took it, or it was
   # cancelled or taken by another runner, which the runner finds out itself
-  local left_waiting=false waiting started_at
+  local left_waiting=false waiting started_at left_at
+  # Whether Forgejo has seen the VM's runner, the status it last gave it while it hadn't,
+  # and the seconds after the job stopped waiting by which a runner that took it would have
+  # been seen
+  local runner_seen=false runner_state offline_grace=90
   # Seconds a VM whose job is over gets to end on its own, as it does after a job that ran
   # to its end, before it's shut down
   local grace=30
@@ -265,6 +281,18 @@ run_vm() {
       continue
     fi
     if [[ -z $deleted_at ]]; then
+      # Look for the runner from the moment the guest starts it until Forgejo has seen it.
+      # Forgejo keeps a runner online for a minute after each request, and the modules keep
+      # INTERVAL to at most 30 seconds, which leaves the rest of the minute for this loop's
+      # requests, so a runner that reached Forgejo at all, if only to take the job and then
+      # stall, is seen. runner_state is empty when Forgejo couldn't be asked.
+      runner_state=
+      if ! $runner_seen && [[ -n $(guest_status) ]]; then
+        runner_state=$(runner_status) || runner_state=
+        if [[ -n $runner_state && $runner_state != offline ]]; then
+          runner_seen=true
+        fi
+      fi
       if runner_deleted; then
         echo "Forgejo deleted the runner of job $handle, so the job is over"
         deleted_at=$SECONDS
@@ -287,7 +315,17 @@ run_vm() {
           shutdown_vm
         elif ((waiting == 1)); then
           left_waiting=true
+          left_at=$SECONDS
         fi
+      elif $left_waiting && [[ $runner_state == offline ]] &&
+        ((SECONDS - left_at >= offline_grace)); then
+        # A runner that started but never reached Forgejo, such as one whose guest lost its
+        # network or disks, can't have taken the job: another host's VM took it, or it was
+        # cancelled. It would otherwise hold the worker until JOB_TIMEOUT. A runner Forgejo
+        # has seen may run the job, and Forgejo deletes it if it stops reporting.
+        echo "Job $handle went to another runner, and the VM's runner never reached Forgejo, so shutting the VM down" >&2
+        shut_down=true
+        shutdown_vm
       fi
     elif ((SECONDS - deleted_at >= grace)); then
       echo "Shutting down the VM, whose job is over" >&2
