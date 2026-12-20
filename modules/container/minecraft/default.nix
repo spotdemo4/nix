@@ -24,7 +24,7 @@ in
 {
   options.trev.containers.minecraft = {
     enable = mkEnableOption "the Minecraft container";
-    image = mkImageOption "docker.io/itzg/minecraft-server:latest@sha256:024db339c6352f0949bc176fe918bf422bdfbf7e408b93014ca5432071574ff5";
+    image = mkImageOption "docker.io/itzg/minecraft-server:latest@sha256:02421f88a3311e2906bf433ba1c883beb62961a997caaa0fb503855f047dd243";
 
     curseforgeSecret = mkOption {
       type = secretType;
