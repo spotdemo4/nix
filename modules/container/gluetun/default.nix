@@ -40,7 +40,7 @@ in
             options = {
               enable = mkEnableOption "the ${name} Gluetun container";
 
-              image = mkImageOption "docker.io/qmcgaw/gluetun:latest@sha256:d69507d3b378563ef33ac2c200241179f3d8566fc23548af3c41f60c4fc034a1";
+              image = mkImageOption "docker.io/qmcgaw/gluetun:latest@sha256:89a272c05fbe5695f657bbca17b00b2123c8a17f497afa5049a2dcca2fefc98e";
 
               ports = mkOption {
                 type = types.listOf types.str;
