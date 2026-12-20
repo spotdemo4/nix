@@ -256,6 +256,19 @@ room_mib() {
 # can't both take the same room. A reservation only counts what its disk hasn't taken up yet,
 # which the free space no longer has. Fails, reserving nothing, when there isn't room.
 reservation=$CLAIMS/disk-$SLOT
+
+# Drops a data disk made before DATA_DISK_MIB went down, which only holds caches, so the VM
+# gets a new one of that size instead of one that can take up more of the host's disk
+drop_oversized_disk() {
+  local apparent
+  apparent=$(stat -c %s "$STATE/data.img" 2>/dev/null) || return 0
+  if ((apparent > DATA_DISK_MIB * 1048576)); then
+    echo "Replacing the data disk, which is bigger than its $DATA_DISK_MIB MiB, with a new one" >&2
+    # the disk check counts a disk it couldn't drop at its own size, so the job can go on
+    rm -f "$STATE/data.img" || echo "Couldn't remove the data disk, so keeping it" >&2
+  fi
+}
+
 reserve_disk() {
   [[ -n $HOST_MIN_FREE_MIB ]] || return 0
   (
@@ -315,7 +328,8 @@ run_vm() {
   rm -f "$STATE/status.img"
   truncate -s 4096 "$STATE/status.img"
   # microvm-run only creates the data disk when it's missing, so one made before its size
-  # went up grows here, and the guest grows its filesystem to match. Never shrinks it.
+  # went up grows here, and the guest grows its filesystem to match. One made before its
+  # size went down was dropped before the job (drop_oversized_disk).
   truncate --no-create -s ">${DATA_DISK_MIB}M" "$STATE/data.img"
 
   setup_tap
@@ -412,6 +426,7 @@ while ! $stopping; do
     continue
   fi
 
+  $stopping || drop_oversized_disk
   if ! $stopping && ! reserve_disk; then
     # another slot, or another host, may have room for the job
     if ! $no_room; then

@@ -293,7 +293,8 @@ in
       description = ''
         Size of each worker's sparse data disk, which holds each job's container (and with it
         the job's /nix store), and keeps podman's images and the actions caches between
-        jobs. Raising it grows the existing disks; lowering it doesn't shrink them.
+        jobs. Raising it grows the existing disks; lowering it replaces bigger ones, and the
+        caches on them, with new disks before their workers' next jobs.
       '';
     };
 

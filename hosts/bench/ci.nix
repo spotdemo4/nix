@@ -54,9 +54,11 @@ in
     authorizedKeys = config.users.users.trev.openssh.authorizedKeys.keys;
     # The VMs' 3 x 8 GB leave the rest of the host's 28 GB to everything else
     waitWhile = lib.getExe benchmarkWaiting;
-    # Sparse, and each keeps at most dataDiskGiB - minFreeGiB between jobs: 3 x 64 GiB of
-    # the host's ~330 GB free
-    dataDiskGiB = 96;
+    # Sparse, and each keeps at most dataDiskGiB - minFreeGiB between jobs (3 x 48 GiB). Jobs
+    # can fill all three at once, and the workers only start one while the host has room for
+    # every running VM's disk at its full size and hostMinFreeGiB on top: 3 x 80 + 16 GiB of
+    # the host's ~259 GiB free
+    dataDiskGiB = 80;
     # Harmonia runs on the housekeeping core like everything else systemd starts here, so it
     # doesn't disturb benchmarks
     hostCache = {
