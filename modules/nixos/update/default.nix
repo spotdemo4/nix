@@ -7,15 +7,28 @@
 let
   cfg = config.trev.update;
 
-  # hypridle keeps this file in the user's runtime directory while they're idle (see the
-  # hypridle home-manager module)
-  hypridleCheck = pkgs.writeShellApplication {
+  # The host is idle when none of busyInhibitors holds a blocking inhibitor, and the user
+  # hasn't touched the keyboard or mouse for a while. hypridle keeps the idle file in the
+  # user's runtime directory for that, even while something holds an idle inhibitor (see the
+  # hypridle home-manager module).
+  idleCheck = pkgs.writeShellApplication {
     name = "update-idle-check";
     runtimeInputs = [
       pkgs.coreutils
+      pkgs.jq
       pkgs.procps
+      config.systemd.package
     ];
     text = ''
+      # Not idle unless logind says none of them holds a blocking inhibitor: a switch could
+      # restart them. logind lists each inhibitor as [what, who, why, mode, uid, pid].
+      inhibitors=$(busctl call --json=short org.freedesktop.login1 /org/freedesktop/login1 \
+        org.freedesktop.login1.Manager ListInhibitors) || exit 1
+      held=0
+      jq -e --args 'any(.data[0][]; .[3] == "block" and IN(.[1]; $ARGS.positional[]))' \
+        ${lib.escapeShellArgs cfg.idle.busyInhibitors} <<<"$inhibitors" >/dev/null || held=$?
+      # jq -e exits 1 when none is held, 0 when one is, and higher when it fails
+      ((held == 1)) || exit 1
       uid=$(id -u ${lib.escapeShellArg cfg.user})
       # nothing tracks activity without hypridle, e.g. before the user logs in
       if ! pgrep -x -u "$uid" hypridle > /dev/null; then
@@ -69,10 +82,21 @@ in
         description = "How long the host has to stay idle before an automatic update switches.";
       };
 
+      busyInhibitors = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ "T3 Code" ];
+        description = ''
+          Programs, by the name they give logind (the WHO column of `systemd-inhibit --list`),
+          that keep the host busy while they hold a blocking inhibitor of any kind, such as
+          T3 Code while its agents are working: a switch may restart them. The default
+          {option}`trev.update.idle.check` waits for them.
+        '';
+      };
+
       check = lib.mkOption {
         type = lib.types.nonEmptyListOf lib.types.str;
-        default = [ (lib.getExe hypridleCheck) ];
-        defaultText = lib.literalMD "a check that the user is idle according to hypridle, or isn't running it";
+        default = [ (lib.getExe idleCheck) ];
+        defaultText = lib.literalMD "a check that none of {option}`trev.update.idle.busyInhibitors` holds a blocking inhibitor, and that the user is idle according to hypridle, or isn't running it";
         description = "Command, checked every minute, that exits 0 while the host is idle.";
       };
     };

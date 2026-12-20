@@ -5,8 +5,17 @@
   ...
 }:
 let
-  # kept while the user is idle, for the NixOS updater's idle check (trev.update.idle)
-  idleFile = "$XDG_RUNTIME_DIR/idle";
+  touch = lib.getExe' pkgs.coreutils "touch";
+  rm = lib.getExe' pkgs.coreutils "rm";
+  # Kept while the user hasn't touched the keyboard or mouse for 5 minutes, even while
+  # something holds an idle inhibitor (an agent at work, a video, the bar's toggle), for the
+  # NixOS updater's idle check (trev.update.idle). With the inhibitors counted, an agent
+  # that's always working kept the updater waiting for days.
+  idleFile = "idle";
+  # Kept while hypridle counts down to its suspend below, which inhibitors hold off, for
+  # whatever has to stop before the host suspends, such as the desktop's CI
+  # (hosts/desktop/ci.nix)
+  suspendPendingFile = "suspend-pending";
 in
 {
   options.trev.services.hypridle.enable = lib.mkEnableOption "Trev's Hypridle configuration";
@@ -24,8 +33,14 @@ in
         listener = [
           {
             timeout = 300; # 5 minutes
-            on-timeout = "${lib.getExe' pkgs.coreutils "touch"} \"${idleFile}\"";
-            on-resume = "${lib.getExe' pkgs.coreutils "rm"} -f \"${idleFile}\"";
+            ignore_inhibit = true;
+            on-timeout = "${touch} \"$XDG_RUNTIME_DIR/${idleFile}\"";
+            on-resume = "${rm} -f \"$XDG_RUNTIME_DIR/${idleFile}\"";
+          }
+          {
+            timeout = 300; # 5 minutes
+            on-timeout = "${touch} \"$XDG_RUNTIME_DIR/${suspendPendingFile}\"";
+            on-resume = "${rm} -f \"$XDG_RUNTIME_DIR/${suspendPendingFile}\"";
           }
           {
             timeout = 600; # 10 minutes
@@ -44,8 +59,8 @@ in
       };
     };
 
-    # a new hypridle starts out active, so it would never remove a file left by the last one
+    # a new hypridle starts out active, so it would never remove the files left by the last one
     systemd.user.services.hypridle.Service.ExecStartPre =
-      "${lib.getExe' pkgs.coreutils "rm"} -f %t/idle";
+      "${rm} -f %t/${idleFile} %t/${suspendPendingFile}";
   };
 }

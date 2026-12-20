@@ -8,8 +8,8 @@
 # - Slim workers run ubuntu-slim jobs in small VMs (1 vCPU, ~2 GB) that can use any of CCD1,
 #   like the build host's, at a low CPU weight so the full slots' jobs come first.
 # - Workers only start a job while the desktop leaves CCD1 mostly idle, not counting the
-#   VMs' own use, and not once hypridle has marked the user idle (it suspends 25 minutes
-#   later), so jobs have time to finish.
+#   VMs' own use, and not once hypridle has started counting down to suspend (25 minutes)
+#   with no idle or sleep inhibitor held, so jobs have time to finish.
 # - The runners take the same labels as the build host's, so the desktop picks up whatever
 #   the build host hasn't taken yet.
 {
@@ -34,17 +34,32 @@ let
   slimWorkers = 4;
   slimSlotMemoryMiB = 2560;
 
-  # Workers run as root, so they can read hypridle's idle file in the user's private
-  # runtime directory, which the hypridle home-manager module keeps there while idle.
-  # hypridle suspends 25 minutes after it marks the user idle; without it nothing suspends.
+  # Workers run as root, so they can read hypridle's suspend-pending file in the user's
+  # private runtime directory, which the hypridle home-manager module keeps there while it
+  # counts down to suspend: it suspends 25 minutes after making the file. Without hypridle
+  # nothing suspends. A blocking idle or sleep inhibitor, such as a working agent's, holds
+  # off the suspend, so jobs keep coming while one is held. hypridle keeps the file when an
+  # inhibitor is taken after it, so the inhibitors are checked here too. When logind can't
+  # be asked, a suspend counts as coming, since it would cut a job off.
   suspendComing = pkgs.writeShellApplication {
     name = "desktop-ci-suspend-coming";
     runtimeInputs = with pkgs; [
       coreutils
+      jq
       procps
+      config.systemd.package
     ];
     text = ''
-      pgrep -x -u trev hypridle >/dev/null && test -e "/run/user/$(id -u trev)/idle"
+      pgrep -x -u trev hypridle >/dev/null || exit 1
+      test -e "/run/user/$(id -u trev)/suspend-pending" || exit 1
+      # logind lists each inhibitor as [what, who, why, mode, uid, pid]
+      inhibitors=$(busctl call --json=short org.freedesktop.login1 /org/freedesktop/login1 \
+        org.freedesktop.login1.Manager ListInhibitors) || exit 0
+      held=0
+      jq -e 'any(.data[0][]; .[3] == "block" and (.[0] | split(":") | any(. == "idle" or . == "sleep")))' \
+        <<<"$inhibitors" >/dev/null || held=$?
+      # jq -e exits 1 when none is held, 0 when one is, and higher when it fails
+      ((held != 0))
     '';
   };
 in
