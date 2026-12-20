@@ -7,12 +7,12 @@
 let
   cfg = config.trev.update;
 
-  # The host is idle when none of busyInhibitors holds a blocking inhibitor, and the user
+  # The session is idle when none of busyInhibitors holds a blocking inhibitor, and the user
   # hasn't touched the keyboard or mouse for a while. hypridle keeps the idle file in the
   # user's runtime directory for that, even while something holds an idle inhibitor (see the
   # hypridle home-manager module).
-  idleCheck = pkgs.writeShellApplication {
-    name = "update-idle-check";
+  sessionCheck = pkgs.writeShellApplication {
+    name = "update-session-idle";
     runtimeInputs = [
       pkgs.coreutils
       pkgs.jq
@@ -88,17 +88,33 @@ in
         description = ''
           Programs, by the name they give logind (the WHO column of `systemd-inhibit --list`),
           that keep the host busy while they hold a blocking inhibitor of any kind, such as
-          T3 Code while its agents are working: a switch may restart them. The default
-          {option}`trev.update.idle.check` waits for them.
+          T3 Code while its agents are working: a switch may restart them.
         '';
       };
 
-      check = lib.mkOption {
-        type = lib.types.nonEmptyListOf lib.types.str;
-        default = [ (lib.getExe idleCheck) ];
-        defaultText = lib.literalMD "a check that none of {option}`trev.update.idle.busyInhibitors` holds a blocking inhibitor, and that the user is idle according to hypridle, or isn't running it";
-        description = "Command, checked every minute, that exits 0 while the host is idle.";
+      checks = lib.mkOption {
+        type = lib.types.listOf (lib.types.nonEmptyListOf lib.types.str);
+        default = [ ];
+        example = lib.literalExpression ''[ [ "bench-run" "--idle" ] ]'';
+        description = ''
+          Commands, each an argument list, that exit 0 while the host is idle. They're checked
+          every minute, on top of one that none of
+          {option}`trev.update.idle.busyInhibitors` holds a blocking inhibitor, and that the
+          user is idle according to hypridle, or isn't running it. Modules add their own,
+          such as the CI workers' check that no job is running.
+        '';
       };
+    };
+
+    holdDirectory = lib.mkOption {
+      type = lib.types.str;
+      default = "/run/trev-update/hold";
+      readOnly = true;
+      description = ''
+        Directory where an automatic update holds off new CI jobs from its last idle check to
+        the end of its switch, and the update command for its switch. CI workers start no job
+        while a file in it names a running process.
+      '';
     };
 
     gc = {
@@ -164,6 +180,14 @@ in
       retryFile = "${stateDirectory}/retry";
       # under /etc, the current generation's updater, for runs of an older one to switch to
       currentUpdater = "trev-update/update";
+
+      # idle while every check is
+      idleCheck = pkgs.writeShellApplication {
+        name = "update-idle-check";
+        text = lib.concatMapStringsSep "\n" (check: "${lib.escapeShellArgs check} || exit 1") (
+          [ [ (lib.getExe sessionCheck) ] ] ++ cfg.idle.checks
+        );
+      };
 
       switch = pkgs.writeShellApplication {
         name = "update-switch";
@@ -245,6 +269,8 @@ in
               "@gcIntervalDays@"
               "@gc@"
               "@current@"
+              "@holdDirectory@"
+              "@ps@"
             ]
             [
               "/etc/nixos"
@@ -252,7 +278,7 @@ in
               (lib.escapeShellArg retryFile)
               (lib.boolToString cfg.idle.enable)
               (toString cfg.idle.minutes)
-              (lib.escapeShellArgs cfg.idle.check)
+              (lib.getExe idleCheck)
               (lib.escapeShellArgs cfg.wrapper)
               (lib.escapeShellArgs [
                 "systemd-inhibit"
@@ -265,6 +291,9 @@ in
               (toString cfg.gc.intervalDays)
               (lib.getExe gc)
               (lib.escapeShellArg "/etc/${currentUpdater}")
+              (lib.escapeShellArg cfg.holdDirectory)
+              # the same as the CI workers'
+              (lib.escapeShellArg "${pkgs.procps}/bin/ps")
             ]
             (builtins.readFile ../../../lib/update/update.sh);
       };

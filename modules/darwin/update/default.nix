@@ -16,6 +16,14 @@ let
   retryFile = "${stateDirectory}/retry";
   # under /etc, the current generation's updater, for runs of an older one to switch to
   currentUpdater = "trev-update/update";
+
+  # idle while every check is, and always without any
+  idleCheck = pkgs.writeShellApplication {
+    name = "update-idle-check";
+    text = lib.concatMapStringsSep "\n" (
+      check: "${lib.escapeShellArgs check} || exit 1"
+    ) cfg.idle.checks;
+  };
   # asks the running update to check again once it's done
   pendingFile = "${stateDirectory}/pending";
   updateLabel = "${config.launchd.labelPrefix}.update";
@@ -95,6 +103,8 @@ let
           "@gcIntervalDays@"
           "@gc@"
           "@current@"
+          "@holdDirectory@"
+          "@ps@"
         ]
         [
           (lib.escapeShellArg cfg.directory)
@@ -102,7 +112,7 @@ let
           (lib.escapeShellArg retryFile)
           (lib.boolToString cfg.idle.enable)
           (toString cfg.idle.minutes)
-          (lib.escapeShellArgs cfg.idle.check)
+          (lib.getExe idleCheck)
           (lib.escapeShellArgs cfg.wrapper)
           (lib.escapeShellArgs [
             "/usr/bin/caffeinate"
@@ -113,6 +123,9 @@ let
           (toString cfg.gc.intervalDays)
           (lib.getExe gc)
           (lib.escapeShellArg "/etc/${currentUpdater}")
+          (lib.escapeShellArg cfg.holdDirectory)
+          # the same as the CI workers'
+          (lib.escapeShellArg "/bin/ps")
         ]
         (builtins.readFile ../../../lib/update/update.sh);
   };
@@ -229,11 +242,26 @@ in
         description = "How long the host has to stay idle before an automatic update switches.";
       };
 
-      check = lib.mkOption {
-        type = lib.types.nonEmptyListOf lib.types.str;
-        default = [ "/usr/bin/true" ];
-        description = "Command, checked every minute, that exits 0 while the host is idle.";
+      checks = lib.mkOption {
+        type = lib.types.listOf (lib.types.nonEmptyListOf lib.types.str);
+        default = [ ];
+        description = ''
+          Commands, each an argument list, that exit 0 while the host is idle, checked every
+          minute. Modules add their own, such as the CI workers' check that no job is running.
+          Without any, the host is always idle.
+        '';
       };
+    };
+
+    holdDirectory = lib.mkOption {
+      type = lib.types.str;
+      default = "/var/run/trev-update/hold";
+      readOnly = true;
+      description = ''
+        Directory where an automatic update holds off new CI jobs from its last idle check to
+        the end of its switch, and the update command for its switch. CI workers start no job
+        while a file in it names a running process.
+      '';
     };
 
     gc = {

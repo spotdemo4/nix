@@ -22,6 +22,14 @@ GC_INTERVAL_DAYS=@gcIntervalDays@
 GC=@gc@
 # the current generation's updater, which a run waiting for idle switches to
 CURRENT=@current@
+# CI workers on the host start no jobs while a file here names a running process, since a
+# switch can restart them and cancel their jobs. Each run makes one named after its own PID,
+# holding the run's start time as ps gives it, so one run finishing doesn't release another's
+# hold, and a killed run's file stops holding, even once another process has taken its PID.
+HOLD_DIRECTORY=@holdDirectory@
+HOLD_FILE="$HOLD_DIRECTORY/$$"
+# the same ps as the CI workers', so the start times match
+PS=@ps@
 # modified when garbage was last collected
 GC_STAMP="$STATE_DIRECTORY/gc"
 
@@ -42,7 +50,8 @@ fi
 # Fetches origin, and sets UPDATE and TARGET_REVISION to whether and what to update to
 function find_update() {
     echo "checking for updates"
-    if ! git fetch origin; then
+    # a hung fetch would keep the lock, and with it every other update, forever
+    if ! timeout 5m git fetch origin; then
         echo "could not fetch updates"
         exit 1
     fi
@@ -102,6 +111,18 @@ function follow_current_updater() {
     fi
 }
 
+# Holds off new CI jobs until release_jobs, or until this run exits. The start time is in UTC
+# and the C locale, like the workers read it, whatever the environment of the run.
+function hold_jobs() {
+    mkdir -p "$HOLD_DIRECTORY" &&
+        LC_ALL=C TZ=UTC "$PS" -o lstart= -p $$ >"$HOLD_FILE"
+}
+
+function release_jobs() {
+    rm -f "$HOLD_FILE"
+}
+trap release_jobs EXIT
+
 # Returns once every check over the last IDLE_MINUTES found the host idle
 function wait_for_idle() {
     echo "waiting until the host has been idle for $IDLE_MINUTES minutes"
@@ -116,6 +137,24 @@ function wait_for_idle() {
     echo "host is idle"
 }
 
+# A job that starts between the last idle check and the switch would be cancelled by it. So
+# this holds new jobs off, gives one that a worker was already starting a minute to show, and
+# checks once more. Fails, releasing the hold, when the host got busy.
+function hold_while_idle() {
+    # this runs in a condition, where errexit doesn't apply
+    if ! hold_jobs; then
+        echo "could not hold new CI jobs off" >&2
+        exit 1
+    fi
+    sleep 1m
+    if "${IDLE_CHECK[@]}"; then
+        return 0
+    fi
+    release_jobs
+    echo "the host got busy again"
+    return 1
+}
+
 exec 9>"$STATE_DIRECTORY/lock"
 flock 9
 
@@ -123,13 +162,20 @@ cd "$DIRECTORY" || { echo "could not change directory to $DIRECTORY"; exit 1; }
 plan
 
 if $WAIT_FOR_IDLE; then
-    # let other updates (e.g. the update command) run while this one waits
-    flock --unlock 9
-    wait_for_idle
-    flock 9
+    while true; do
+        # let other updates (e.g. the update command) run while this one waits
+        flock --unlock 9
+        wait_for_idle
+        flock 9
 
-    # origin/main may have moved on, or another run may have done the work, while this one waited
-    plan
+        # origin/main may have moved on, or another run may have done the work, while this one
+        # waited
+        plan
+        # held only from here, so waiting for the lock or a fetch doesn't keep jobs waiting
+        if hold_while_idle; then
+            break
+        fi
+    done
 fi
 
 if $GC_DUE; then
@@ -141,6 +187,8 @@ if $UPDATE; then
     echo "updating to $TARGET_REVISION"
     git reset --hard "$TARGET_REVISION"
 
+    # the update command doesn't wait for running jobs, but still keeps new ones from starting
+    hold_jobs
     if ! "${INHIBIT[@]}" "${WRAPPER[@]}" "$SWITCH"; then
         # keep older generations to roll back to while the switch fails
         if $GC_DUE; then
@@ -150,8 +198,10 @@ if $UPDATE; then
     fi
 fi
 
-# garbage collection doesn't touch the checkout, so the update command can run meanwhile
+# garbage collection doesn't touch the checkout, so the update command can run meanwhile,
+# and doesn't restart workers, so jobs can too
 flock --unlock 9
+release_jobs
 
 if $GC_DUE; then
     echo "collecting garbage"

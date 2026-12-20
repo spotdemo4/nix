@@ -2,7 +2,6 @@
   config,
   hostname,
   inputs,
-  lib,
   self,
   pkgs,
   ...
@@ -257,11 +256,11 @@ in
       enable = true;
       inherit hostname;
       user = "trev";
-      # Switching restarts a CI worker (containers.nix) when it changed, which cancels its job
+      # The CI workers (containers.nix) add a check that no job is running, since switching
+      # restarts a worker when it changed, which cancels its job
       idle = {
         enable = true;
         minutes = 5;
-        check = [ (lib.getExe config.trev.ciMicrovm.idleCheck) ];
       };
     };
   };

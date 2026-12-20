@@ -11,8 +11,6 @@
 #   VM's memory goes back to macOS once its job is done.
 {
   config,
-  lib,
-  pkgs,
   self,
   ...
 }:
@@ -21,22 +19,14 @@ let
   user = config.trev.ciMacos.user;
   home = "/Users/${user}";
 
-  # Whether no CI jobs are running, for updates to wait for
-  idleCheck = pkgs.writeShellApplication {
-    name = "ci-idle";
-    text = ''
-      ${lib.getExe config.trev.ciMacos.idleCheck}
-      ${lib.getExe config.trev.ciVz.idleCheck}
-    '';
-  };
 in
 {
   trev = {
-    # Switching restarts a worker when it changed, which cancels its job
+    # The CI workers add checks that no job is running, since switching restarts a worker
+    # when it changed, which cancels its job
     update.idle = {
       enable = true;
       minutes = 5;
-      check = [ (lib.getExe idleCheck) ];
     };
 
     ciMacos = {

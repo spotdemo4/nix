@@ -38,11 +38,15 @@
   config,
   inputs,
   lib,
+  options,
   pkgs,
   self,
   ...
 }:
 let
+  # whether the host's updates (modules/nixos/update, which only some hosts import) can hold
+  # off new jobs while they switch
+  updates = options ? trev.update && config.trev.update.enable;
   inherit (lib)
     mkEnableOption
     mkIf
@@ -242,6 +246,9 @@ let
         LAUNCHER = if pool.launcher == null then "" else pool.launcher;
         PREPARE = "";
         HOST_MIN_FREE_MIB = cfg.hostMinFreeGiB * 1024;
+        HOLD_DIRECTORY = if updates then config.trev.update.holdDirectory else "";
+        # the same as the update's (modules/nixos/update)
+        PS = "${pkgs.procps}/bin/ps";
       };
       text = builtins.readFile ./worker.sh;
     };
@@ -564,150 +571,158 @@ in
       idleCheck = mkOption {
         type = types.package;
         readOnly = true;
-        description = "Command that succeeds while no worker runs a VM, for updates to wait for.";
+        description = "Command that succeeds while no worker runs a VM, which the host's automatic updates wait for.";
       };
     };
 
-  config = mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = cfg.idleCores.enable -> lib.all ({ cpus, ... }: cpus != null) slots;
-        message = "trev.ciMicrovm.idleCores needs every slot, slim ones too, to have a cpuset";
-      }
-      {
-        assertion =
-          cfg.idleCores.cpus != null
-          -> lib.all (
-            { cpus, ... }:
-            cpus != null && lib.all (cpu: lib.elem cpu (expandCpus cfg.idleCores.cpus)) (expandCpus cpus)
-          ) slots;
-        message = "trev.ciMicrovm.idleCores.cpus needs to include every slot's CPUs";
-      }
-      {
-        assertion = cfg.idleCores.cpus != null -> lib.hasSuffix "-" cfg.slicePrefix;
-        message = "trev.ciMicrovm.idleCores.cpus needs a slicePrefix ending in a dash, so the slots nest in one slice";
-      }
-      {
-        assertion = cfg.minFreeGiB < cfg.dataDiskGiB;
-        message = "trev.ciMicrovm.minFreeGiB needs to be less than dataDiskGiB";
-      }
-      {
-        assertion = cfg.slim.minFreeGiB < cfg.slim.dataDiskGiB;
-        message = "trev.ciMicrovm.slim.minFreeGiB needs to be less than slim.dataDiskGiB";
-      }
-      {
-        # it listens on every address, and only the firewall keeps the network out
-        assertion = cfg.hostCache.enable -> config.networking.firewall.enable;
-        message = "trev.ciMicrovm.hostCache needs the host's firewall";
-      }
-    ];
+  config = lib.mkMerge [
+    (mkIf cfg.enable {
+      assertions = [
+        {
+          assertion = cfg.idleCores.enable -> lib.all ({ cpus, ... }: cpus != null) slots;
+          message = "trev.ciMicrovm.idleCores needs every slot, slim ones too, to have a cpuset";
+        }
+        {
+          assertion =
+            cfg.idleCores.cpus != null
+            -> lib.all (
+              { cpus, ... }:
+              cpus != null && lib.all (cpu: lib.elem cpu (expandCpus cfg.idleCores.cpus)) (expandCpus cpus)
+            ) slots;
+          message = "trev.ciMicrovm.idleCores.cpus needs to include every slot's CPUs";
+        }
+        {
+          assertion = cfg.idleCores.cpus != null -> lib.hasSuffix "-" cfg.slicePrefix;
+          message = "trev.ciMicrovm.idleCores.cpus needs a slicePrefix ending in a dash, so the slots nest in one slice";
+        }
+        {
+          assertion = cfg.minFreeGiB < cfg.dataDiskGiB;
+          message = "trev.ciMicrovm.minFreeGiB needs to be less than dataDiskGiB";
+        }
+        {
+          assertion = cfg.slim.minFreeGiB < cfg.slim.dataDiskGiB;
+          message = "trev.ciMicrovm.slim.minFreeGiB needs to be less than slim.dataDiskGiB";
+        }
+        {
+          # it listens on every address, and only the firewall keeps the network out
+          assertion = cfg.hostCache.enable -> config.networking.firewall.enable;
+          message = "trev.ciMicrovm.hostCache needs the host's firewall";
+        }
+      ];
 
-    # QEMU runs as the VMs' user (after opening its devices as root), and nothing else does
-    trev.ciMicrovm.idleCheck = pkgs.writeShellApplication {
-      name = "ci-microvm-idle";
-      runtimeInputs = [ pkgs.procps ];
-      text = "! pgrep -u ${user} >/dev/null";
-    };
-
-    environment.systemPackages = lib.optional ssh sshProxy;
-
-    services.harmonia.cache = mkIf cfg.hostCache.enable {
-      enable = true;
-      signKeyPaths = [ cfg.hostCache.signKeyFile ];
-      settings = {
-        # The VMs' tap devices don't exist until their workers create them, so it listens on
-        # every address, which the firewall limits to the VMs
-        bind = "0.0.0.0:${toString cfg.hostCache.port}";
-        # Jobs try it before other caches: nix.trev.zip's is 30 and cache.nixos.org's 40, and
-        # Nix tries caches of the same priority in no set order
-        priority = 20;
+      # QEMU runs as the VMs' user (after opening its devices as root), and nothing else does
+      trev.ciMicrovm.idleCheck = pkgs.writeShellApplication {
+        name = "ci-microvm-idle";
+        runtimeInputs = [ pkgs.procps ];
+        text = "! pgrep -u ${user} >/dev/null";
       };
-    };
 
-    users = {
-      users.${user} = {
-        isSystemUser = true;
-        group = user;
+      environment.systemPackages = lib.optional ssh sshProxy;
+
+      services.harmonia.cache = mkIf cfg.hostCache.enable {
+        enable = true;
+        signKeyPaths = [ cfg.hostCache.signKeyFile ];
+        settings = {
+          # The VMs' tap devices don't exist until their workers create them, so it listens on
+          # every address, which the firewall limits to the VMs
+          bind = "0.0.0.0:${toString cfg.hostCache.port}";
+          # Jobs try it before other caches: nix.trev.zip's is 30 and cache.nixos.org's 40, and
+          # Nix tries caches of the same priority in no set order
+          priority = 20;
+        };
       };
-      groups.${user} = { };
-    };
 
-    systemd = {
-      # Slots nest under a parent slice when their prefix names one, such as ci- in ci.slice
-      slices = lib.listToAttrs (
-        map (
-          {
-            slot,
-            cpus,
-            pool,
-          }:
-          lib.nameValuePair (slice slot) {
-            sliceConfig = {
-              MemoryMax = pool.slotMemory;
-              MemorySwapMax = 0;
-            }
-            // lib.optionalAttrs (cpus != null) { AllowedCPUs = cpus; }
-            // lib.optionalAttrs (pool.cpuWeight != null) { CPUWeight = pool.cpuWeight; };
-          }
-        ) slots
-      );
+      users = {
+        users.${user} = {
+          isSystemUser = true;
+          group = user;
+        };
+        groups.${user} = { };
+      };
 
-      # the workers claim jobs here, so two of them don't start a VM for the same one
-      tmpfiles.rules = [ "d ${claims} 0700 root root 1d" ];
-
-      services =
-        lib.listToAttrs (
+      systemd = {
+        # Slots nest under a parent slice when their prefix names one, such as ci- in ci.slice
+        slices = lib.listToAttrs (
           map (
-            { slot, ... }@slotConfig:
-            lib.nameValuePair (unit slot) {
-              description = "CI microVM worker ${toString slot}";
-              wantedBy = [ "multi-user.target" ];
-              wants = [ "network-online.target" ];
-              requires = lib.optional firewallService "ci-microvm-firewall.service";
-              after = [
-                "network-online.target"
-                (if firewallService then "ci-microvm-firewall.service" else "firewall.service")
-              ];
-              environment.SLOT = toString slot;
-              serviceConfig = {
-                Slice = "${slice slot}.slice";
-                ExecStart = lib.getExe (worker slotConfig);
-                StateDirectory = "${cfg.stateDirectory}/${toString slot}";
-                StateDirectoryMode = "0700";
-                Restart = "always";
-                RestartSec = 10;
-                # Only the worker gets SIGTERM, and shuts its VM down so the guest's runner can
-                # cancel its job; systemd kills what's left once TimeoutStopSec is up
-                KillMode = "mixed";
-                TimeoutStopSec = 150;
-              };
+            {
+              slot,
+              cpus,
+              pool,
+            }:
+            lib.nameValuePair (slice slot) {
+              sliceConfig = {
+                MemoryMax = pool.slotMemory;
+                MemorySwapMax = 0;
+              }
+              // lib.optionalAttrs (cpus != null) { AllowedCPUs = cpus; }
+              // lib.optionalAttrs (pool.cpuWeight != null) { CPUWeight = pool.cpuWeight; };
             }
           ) slots
-        )
-        // lib.optionalAttrs firewallService {
-          ci-microvm-firewall = {
-            description = "Firewall rules for the CI microVMs";
-            wantedBy = [ "multi-user.target" ];
-            path = [ config.networking.firewall.package ];
-            serviceConfig = {
-              Type = "oneshot";
-              RemainAfterExit = true;
-            };
-            script = firewallStart;
-            preStop = firewallStop;
-          };
-        };
-    };
+        );
 
-    networking = {
-      networkmanager.unmanaged = mkIf config.networking.networkmanager.enable [
-        "interface-name:ci-tap*"
-      ];
-      firewall = mkIf (!firewallService) {
-        extraCommands = firewallStart;
-        extraStopCommands = firewallStop;
+        # the workers claim jobs here, so two of them don't start a VM for the same one
+        tmpfiles.rules = [ "d ${claims} 0700 root root 1d" ];
+
+        services =
+          lib.listToAttrs (
+            map (
+              { slot, ... }@slotConfig:
+              lib.nameValuePair (unit slot) {
+                description = "CI microVM worker ${toString slot}";
+                wantedBy = [ "multi-user.target" ];
+                wants = [ "network-online.target" ];
+                requires = lib.optional firewallService "ci-microvm-firewall.service";
+                after = [
+                  "network-online.target"
+                  (if firewallService then "ci-microvm-firewall.service" else "firewall.service")
+                ];
+                environment.SLOT = toString slot;
+                serviceConfig = {
+                  Slice = "${slice slot}.slice";
+                  ExecStart = lib.getExe (worker slotConfig);
+                  StateDirectory = "${cfg.stateDirectory}/${toString slot}";
+                  StateDirectoryMode = "0700";
+                  Restart = "always";
+                  RestartSec = 10;
+                  # Only the worker gets SIGTERM, and shuts its VM down so the guest's runner can
+                  # cancel its job; systemd kills what's left once TimeoutStopSec is up
+                  KillMode = "mixed";
+                  TimeoutStopSec = 150;
+                };
+              }
+            ) slots
+          )
+          // lib.optionalAttrs firewallService {
+            ci-microvm-firewall = {
+              description = "Firewall rules for the CI microVMs";
+              wantedBy = [ "multi-user.target" ];
+              path = [ config.networking.firewall.package ];
+              serviceConfig = {
+                Type = "oneshot";
+                RemainAfterExit = true;
+              };
+              script = firewallStart;
+              preStop = firewallStop;
+            };
+          };
       };
-    };
-    boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = true;
-  };
+
+      networking = {
+        networkmanager.unmanaged = mkIf config.networking.networkmanager.enable [
+          "interface-name:ci-tap*"
+        ];
+        firewall = mkIf (!firewallService) {
+          extraCommands = firewallStart;
+          extraStopCommands = firewallStop;
+        };
+      };
+      boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = true;
+    })
+
+    # Automatic updates wait for running jobs, which a switch that restarts their workers
+    # would cancel, and hold off new ones (worker.sh) until their switch is done
+    (lib.optionalAttrs (options ? trev.update) {
+      trev.update.idle.checks = mkIf cfg.enable [ [ (lib.getExe cfg.idleCheck) ] ];
+    })
+  ];
 }

@@ -27,6 +27,7 @@
   config,
   inputs,
   lib,
+  options,
   pkgs,
   self,
   ...
@@ -34,6 +35,9 @@
 let
   inherit (lib) mkEnableOption mkOption types;
   cfg = config.trev.ciVz;
+  # whether the host's updates (modules/darwin/update, which only some hosts import) can
+  # hold off new jobs while they switch
+  updates = options ? trev.update && config.trev.update.enable;
 
   stateDirectory = "/var/lib/ci-vz";
   claims = "/var/run/ci-vz";
@@ -231,6 +235,9 @@ let
         PREPARE = lib.getExe config.trev.ciFirewall;
         # the worker's disk check takes Linux's flock
         HOST_MIN_FREE_MIB = "";
+        HOLD_DIRECTORY = if updates then config.trev.update.holdDirectory else "";
+        # the same as the update's (modules/darwin/update)
+        PS = "/bin/ps";
       };
       text = builtins.readFile ../../nixos/ci-microvm/worker.sh;
     };
@@ -348,56 +355,64 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = cfg.minFreeGiB < cfg.dataDiskGiB;
-        message = "trev.ciVz.minFreeGiB needs to be less than dataDiskGiB";
-      }
-    ];
-
-    environment.systemPackages = lib.optional ssh sshProxy;
-
-    trev.ciVz.idleCheck = pkgs.writeShellScriptBin "ci-vz-idle" ''
-      ! /usr/bin/pgrep -x vzvm >/dev/null
-    '';
-
-    launchd.daemons = lib.listToAttrs (
-      map (
-        slot:
-        lib.nameValuePair "ci-vz-${toString slot}" {
-          serviceConfig = {
-            Label = label slot;
-            # /nix is its own volume, which may not be mounted yet at boot. /var/run is
-            # emptied at boot, which also drops claims that a killed worker left.
-            ProgramArguments = [
-              "/bin/sh"
-              "-c"
-              ''
-                /bin/wait4path /nix/store &&
-                  /bin/mkdir -p -m 0700 ${claims} ${stateDirectory}/${toString slot} &&
-                  exec ${lib.getExe (worker slot)}
-              ''
-            ];
-            EnvironmentVariables.SLOT = toString slot;
-            RunAtLoad = true;
-            KeepAlive = true;
-            ThrottleInterval = 10;
-            # leave the worker time to shut its VM down, which cancels its job
-            ExitTimeOut = 150;
-            StandardOutPath = log slot;
-            StandardErrorPath = log slot;
-          };
+  config = lib.mkMerge [
+    (lib.mkIf cfg.enable {
+      assertions = [
+        {
+          assertion = cfg.minFreeGiB < cfg.dataDiskGiB;
+          message = "trev.ciVz.minFreeGiB needs to be less than dataDiskGiB";
         }
-      ) slots
-    );
+      ];
 
-    # rotate the workers' logs, which have their VMs' consoles too, at 10 MB, keeping 3
-    environment.etc."newsyslog.d/ci-vz.conf".text = ''
-      # logfilename        [owner:group]  mode count size when flags
-    ''
-    + lib.concatMapStrings (slot: ''
-      ${log slot}  root:wheel  640  3     10240 *    NJ
-    '') slots;
-  };
+      environment.systemPackages = lib.optional ssh sshProxy;
+
+      trev.ciVz.idleCheck = pkgs.writeShellScriptBin "ci-vz-idle" ''
+        ! /usr/bin/pgrep -x vzvm >/dev/null
+      '';
+
+      launchd.daemons = lib.listToAttrs (
+        map (
+          slot:
+          lib.nameValuePair "ci-vz-${toString slot}" {
+            serviceConfig = {
+              Label = label slot;
+              # /nix is its own volume, which may not be mounted yet at boot. /var/run is
+              # emptied at boot, which also drops claims that a killed worker left.
+              ProgramArguments = [
+                "/bin/sh"
+                "-c"
+                ''
+                  /bin/wait4path /nix/store &&
+                    /bin/mkdir -p -m 0700 ${claims} ${stateDirectory}/${toString slot} &&
+                    exec ${lib.getExe (worker slot)}
+                ''
+              ];
+              EnvironmentVariables.SLOT = toString slot;
+              RunAtLoad = true;
+              KeepAlive = true;
+              ThrottleInterval = 10;
+              # leave the worker time to shut its VM down, which cancels its job
+              ExitTimeOut = 150;
+              StandardOutPath = log slot;
+              StandardErrorPath = log slot;
+            };
+          }
+        ) slots
+      );
+
+      # rotate the workers' logs, which have their VMs' consoles too, at 10 MB, keeping 3
+      environment.etc."newsyslog.d/ci-vz.conf".text = ''
+        # logfilename        [owner:group]  mode count size when flags
+      ''
+      + lib.concatMapStrings (slot: ''
+        ${log slot}  root:wheel  640  3     10240 *    NJ
+      '') slots;
+    })
+
+    # Automatic updates wait for running jobs, which a switch that restarts their workers
+    # would cancel, and hold off new ones (worker.sh) until their switch is done
+    (lib.optionalAttrs (options ? trev.update) {
+      trev.update.idle.checks = lib.mkIf cfg.enable [ [ (lib.getExe cfg.idleCheck) ] ];
+    })
+  ];
 }

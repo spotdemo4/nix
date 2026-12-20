@@ -25,12 +25,16 @@
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
 let
   inherit (lib) mkEnableOption mkOption types;
   cfg = config.trev.ciMacos;
+  # whether the host's updates (modules/darwin/update, which only some hosts import) can
+  # hold off new jobs while they switch
+  updates = options ? trev.update && config.trev.update.enable;
 
   inherit (cfg) user uid;
   home = "/Users/${user}";
@@ -173,6 +177,9 @@ let
       ''}";
       # the worker's disk check takes Linux's flock
       HOST_MIN_FREE_MIB = "";
+      HOLD_DIRECTORY = if updates then config.trev.update.holdDirectory else "";
+      # the same as the update's (modules/darwin/update)
+      PS = "/bin/ps";
     };
     text = builtins.readFile ../../nixos/ci-microvm/worker.sh;
   };
@@ -424,114 +431,122 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    trev.ciMacos.idleCheck = pkgs.writeShellScriptBin "ci-macos-idle" ''
-      # tart's wrapper execs the app's binary
-      ! /usr/bin/pgrep -f 'tart.app/Contents/MacOS/tart run' >/dev/null
-    '';
+  config = lib.mkMerge [
+    (lib.mkIf cfg.enable {
+      trev.ciMacos.idleCheck = pkgs.writeShellScriptBin "ci-macos-idle" ''
+        # tart's wrapper execs the app's binary
+        ! /usr/bin/pgrep -f 'tart.app/Contents/MacOS/tart run' >/dev/null
+      '';
 
-    nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "tart";
+      nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "tart";
 
-    environment.systemPackages = [ imageBuild ] ++ lib.optional ssh sshProxy;
+      environment.systemPackages = [ imageBuild ] ++ lib.optional ssh sshProxy;
 
-    # A regular account in staff, as GitHub's macOS runners' is, but not an admin
-    users = {
-      knownUsers = [ user ];
-      users.${user} = {
-        inherit uid home;
-        gid = 20;
-        createHome = true;
-        shell = "/bin/bash";
-        description = "CI runner";
+      # A regular account in staff, as GitHub's macOS runners' is, but not an admin
+      users = {
+        knownUsers = [ user ];
+        users.${user} = {
+          inherit uid home;
+          gid = 20;
+          createHome = true;
+          shell = "/bin/bash";
+          description = "CI runner";
+        };
       };
-    };
 
-    # Logs the user in at boot, with the password in /etc/kcpassword (see postActivation)
-    system.defaults.loginwindow.autoLoginUser = user;
+      # Logs the user in at boot, with the password in /etc/kcpassword (see postActivation)
+      system.defaults.loginwindow.autoLoginUser = user;
 
-    # The worker loads the VMs' firewall rules before each VM
-    security.sudo.extraConfig = ''
-      ${user} ALL = (root) NOPASSWD: ${lib.getExe config.trev.ciFirewall}
-    '';
+      # The worker loads the VMs' firewall rules before each VM
+      security.sudo.extraConfig = ''
+        ${user} ALL = (root) NOPASSWD: ${lib.getExe config.trev.ciFirewall}
+      '';
 
-    # rotate the worker's log at 10 MB, keeping 3
-    environment.etc."newsyslog.d/ci-macos.conf".text = ''
-      # logfilename        [owner:group]  mode count size when flags
-      ${log}  ${user}:staff  640  3     10240 *    NJ
-    '';
+      # rotate the worker's log at 10 MB, keeping 3
+      environment.etc."newsyslog.d/ci-macos.conf".text = ''
+        # logfilename        [owner:group]  mode count size when flags
+        ${log}  ${user}:staff  640  3     10240 *    NJ
+      '';
 
-    # nix-darwin only installs launch agents for the primary user, or in /Library/LaunchAgents
-    # for every user, so the user's is installed, and restarted when it changes, here
-    system.activationScripts.postActivation.text = ''
-      echo "setting up the macOS CI worker..." >&2
+      # nix-darwin only installs launch agents for the primary user, or in /Library/LaunchAgents
+      # for every user, so the user's is installed, and restarted when it changes, here
+      system.activationScripts.postActivation.text = ''
+        echo "setting up the macOS CI worker..." >&2
 
-      install -d -m 0700 -o ${toString uid} -g staff ${stateDirectory} ${tartHome}
-      install -d -m 0755 -o ${toString uid} -g staff ${addressDirectory}
+        install -d -m 0700 -o ${toString uid} -g staff ${stateDirectory} ${tartHome}
+        install -d -m 0755 -o ${toString uid} -g staff ${addressDirectory}
 
-      # Auto-login needs the account's password in /etc/kcpassword, so the user gets a random
-      # one that's kept nowhere else
-      if [[ ! -s /etc/kcpassword ]]; then
-        echo "setting a password for ${user} to log in with at boot..." >&2
-        password=$(/usr/bin/openssl rand -hex 16)
-        /usr/bin/dscl . -passwd /Users/${user} "$password"
-        (umask 077 && ${kcpassword} "$password" >/etc/kcpassword)
-        unset password
-      fi
-
-      # The user's session locks its screen a few minutes after the display sleeps, which
-      # leaves the console at a password prompt nobody knows. The setting is per user and only
-      # sysadminctl, run as that user in its session with its password, can turn it off.
-      if /bin/launchctl print gui/${toString uid} &>/dev/null; then
-        asUser=(/bin/launchctl asuser ${toString uid} /usr/bin/sudo --user=${user} --)
-        if [[ $("''${asUser[@]}" /usr/sbin/sysadminctl -screenLock status 2>&1) != *"is off"* ]]; then
-          echo "turning off ${user}'s screen lock..." >&2
-          password=$(${kcpasswordDecode} /etc/kcpassword)
-          "''${asUser[@]}" /usr/sbin/sysadminctl -screenLock off -password "$password" ||
-            echo "warning: could not turn off ${user}'s screen lock" >&2
+        # Auto-login needs the account's password in /etc/kcpassword, so the user gets a random
+        # one that's kept nowhere else
+        if [[ ! -s /etc/kcpassword ]]; then
+          echo "setting a password for ${user} to log in with at boot..." >&2
+          password=$(/usr/bin/openssl rand -hex 16)
+          /usr/bin/dscl . -passwd /Users/${user} "$password"
+          (umask 077 && ${kcpassword} "$password" >/etc/kcpassword)
           unset password
         fi
-      fi
 
-      # Skips the Setup Assistant screens of a first login, which would wait for someone to
-      # click through them; the last-seen versions skip the ones after a macOS update
-      for screen in Accessibility ActivationLock AppearanceSetup ApplePaySetup AvatarSetup \
-        CloudSetup iCloudLoginForStorageServices Intelligence LockdownMode Privacy ScreenTime \
-        SiriSetup SyncSetup SyncSetup2 TermsOfAddress TouchIDSetup TrueTonePrivacy WalletSetup; do
-        /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
-          "DidSee$screen" -bool true
-      done
-      /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
-        SkipFirstLoginOptimization -bool true
-      /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
-        LastSeenCloudProductVersion "$(/usr/bin/sw_vers -productVersion)"
-      /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
-        LastSeenBuddyBuildVersion "$(/usr/bin/sw_vers -buildVersion)"
-
-      if ! /usr/bin/sudo --user=${user} -- /usr/bin/env TART_HOME=${tartHome} ${tart} list --quiet 2>/dev/null |
-        /usr/bin/grep -qx ${image}; then
-        printf >&2 '\e[1;33mwarning: there is no macOS CI image yet, so macOS jobs cannot run; build one with `sudo ci-macos-image`\e[0m\n'
-      fi
-
-      /usr/bin/install -d -o ${user} -g staff ${home}/Library/LaunchAgents
-      if ! /usr/bin/cmp -s ${agentPlist} ${agent}; then
-        echo "installing the macOS CI worker's launch agent..." >&2
-        # root's, so the user can't change how the worker starts
-        /usr/bin/install -m 0644 -o root -g wheel ${agentPlist} ${agent}
-        # While the user is logged out, the agent starts when it logs in
+        # The user's session locks its screen a few minutes after the display sleeps, which
+        # leaves the console at a password prompt nobody knows. The setting is per user and only
+        # sysadminctl, run as that user in its session with its password, can turn it off.
         if /bin/launchctl print gui/${toString uid} &>/dev/null; then
-          /bin/launchctl bootout gui/${toString uid}/${label} 2>/dev/null || true
-          # bootout can return before launchd lets the label be bootstrapped again
-          for attempt in 1 2 3 4 5; do
-            if /bin/launchctl bootstrap gui/${toString uid} ${agent}; then
-              break
-            elif [[ $attempt == 5 ]]; then
-              echo "warning: could not start the macOS CI worker's launch agent" >&2
-            else
-              sleep 2
-            fi
-          done
+          asUser=(/bin/launchctl asuser ${toString uid} /usr/bin/sudo --user=${user} --)
+          if [[ $("''${asUser[@]}" /usr/sbin/sysadminctl -screenLock status 2>&1) != *"is off"* ]]; then
+            echo "turning off ${user}'s screen lock..." >&2
+            password=$(${kcpasswordDecode} /etc/kcpassword)
+            "''${asUser[@]}" /usr/sbin/sysadminctl -screenLock off -password "$password" ||
+              echo "warning: could not turn off ${user}'s screen lock" >&2
+            unset password
+          fi
         fi
-      fi
-    '';
-  };
+
+        # Skips the Setup Assistant screens of a first login, which would wait for someone to
+        # click through them; the last-seen versions skip the ones after a macOS update
+        for screen in Accessibility ActivationLock AppearanceSetup ApplePaySetup AvatarSetup \
+          CloudSetup iCloudLoginForStorageServices Intelligence LockdownMode Privacy ScreenTime \
+          SiriSetup SyncSetup SyncSetup2 TermsOfAddress TouchIDSetup TrueTonePrivacy WalletSetup; do
+          /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
+            "DidSee$screen" -bool true
+        done
+        /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
+          SkipFirstLoginOptimization -bool true
+        /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
+          LastSeenCloudProductVersion "$(/usr/bin/sw_vers -productVersion)"
+        /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
+          LastSeenBuddyBuildVersion "$(/usr/bin/sw_vers -buildVersion)"
+
+        if ! /usr/bin/sudo --user=${user} -- /usr/bin/env TART_HOME=${tartHome} ${tart} list --quiet 2>/dev/null |
+          /usr/bin/grep -qx ${image}; then
+          printf >&2 '\e[1;33mwarning: there is no macOS CI image yet, so macOS jobs cannot run; build one with `sudo ci-macos-image`\e[0m\n'
+        fi
+
+        /usr/bin/install -d -o ${user} -g staff ${home}/Library/LaunchAgents
+        if ! /usr/bin/cmp -s ${agentPlist} ${agent}; then
+          echo "installing the macOS CI worker's launch agent..." >&2
+          # root's, so the user can't change how the worker starts
+          /usr/bin/install -m 0644 -o root -g wheel ${agentPlist} ${agent}
+          # While the user is logged out, the agent starts when it logs in
+          if /bin/launchctl print gui/${toString uid} &>/dev/null; then
+            /bin/launchctl bootout gui/${toString uid}/${label} 2>/dev/null || true
+            # bootout can return before launchd lets the label be bootstrapped again
+            for attempt in 1 2 3 4 5; do
+              if /bin/launchctl bootstrap gui/${toString uid} ${agent}; then
+                break
+              elif [[ $attempt == 5 ]]; then
+                echo "warning: could not start the macOS CI worker's launch agent" >&2
+              else
+                sleep 2
+              fi
+            done
+          fi
+        fi
+      '';
+    })
+
+    # Automatic updates wait for running jobs, which a switch that restarts their workers
+    # would cancel, and hold off new ones (worker.sh) until their switch is done
+    (lib.optionalAttrs (options ? trev.update) {
+      trev.update.idle.checks = lib.mkIf cfg.enable [ [ (lib.getExe cfg.idleCheck) ] ];
+    })
+  ];
 }

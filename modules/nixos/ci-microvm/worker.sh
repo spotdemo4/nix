@@ -11,6 +11,8 @@
 # (seconds), WAIT_WHILE (a command, or empty), LAUNCHER (a command prefix for the VM, or
 # empty), PREPARE (a command that has to succeed before each VM starts, or empty),
 # HOST_MIN_FREE_MIB (free space to leave on the disk under STATE, or empty to not check it),
+# HOLD_DIRECTORY (where the host's update holds off new jobs, or empty without one), PS (the
+# ps the update records its start time with),
 # INTERVAL and WORKERS are set by the Nix wrapper, and SLOT by the service.
 #
 # It runs on Linux hosts (modules/nixos/ci-microvm) and macOS hosts (modules/darwin/ci-vz),
@@ -76,8 +78,27 @@ cores_idle() {
   ((host * 100 <= MAX_BUSY * (total2 - total1)))
 }
 
-# succeeds while the host asks for no new jobs, such as before a suspend
+# Succeeds while the host's update holds off new jobs, since its switch could restart this
+# worker and cancel the job: while a file in HOLD_DIRECTORY names a running process (the
+# update's) by its PID, and holds that process's start time as PS gives it, so a process that
+# took the PID of an update that was killed before it could remove its file doesn't count.
+updating() {
+  [[ -n $HOLD_DIRECTORY ]] || return 1
+  local file started
+  for file in "$HOLD_DIRECTORY"/*; do
+    [[ -f $file ]] || continue
+    # in UTC and the C locale, like the update writes it
+    started=$(LC_ALL=C TZ=UTC "$PS" -o lstart= -p "${file##*/}" 2>/dev/null) || continue
+    if [[ -n $started && $started == "$(<"$file")" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# succeeds while the host asks for no new jobs, such as during an update or before a suspend
 held() {
+  updating && return 0
   [[ -n $WAIT_WHILE ]] && "$WAIT_WHILE"
 }
 
@@ -439,7 +460,10 @@ while ! $stopping; do
   fi
   no_room=false
 
-  if $stopping || ! prepare || ! register; then
+  # An update may have started holding jobs off since the check before the claim: registering
+  # can take a while, and the update only checks a minute after it starts holding that no job
+  # is running. Checking right before the VM starts leaves it no window.
+  if $stopping || ! prepare || ! register || updating; then
     release_disk
     rmdir "$CLAIMS/$handle"
     $stopping || sleep "$INTERVAL"

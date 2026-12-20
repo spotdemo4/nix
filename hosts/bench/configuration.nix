@@ -121,9 +121,11 @@ in
     user = "trev";
     idle = {
       enable = true;
-      check = [
-        (lib.getExe config.bench.run)
-        "--idle"
+      checks = [
+        [
+          (lib.getExe config.bench.run)
+          "--idle"
+        ]
       ];
     };
     # switch like a benchmark on every core: once running CI jobs finish, and keeping
