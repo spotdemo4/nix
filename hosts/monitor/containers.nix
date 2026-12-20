@@ -18,6 +18,12 @@
         "10.10.10.109:9494:9494"
       ];
       extraArgs = [
+        # DuckDB's default of 80% of RAM, plus memory outside its limit,
+        # fills the 16 GiB container and leaves it thrashing.
+        "--duckdb.memory-limit"
+        "8GB"
+        "--duckdb.threads"
+        "2"
         "--storage.received-at-retention"
         "24h"
         "--storage.minimum-free-bytes"
