@@ -14,6 +14,8 @@ let
   cfg = config.trev.update;
   stateDirectory = "/var/lib/trev-update";
   retryFile = "${stateDirectory}/retry";
+  # under /etc, the current generation's updater, for runs of an older one to switch to
+  currentUpdater = "trev-update/update";
   # asks the running update to check again once it's done
   pendingFile = "${stateDirectory}/pending";
   updateLabel = "${config.launchd.labelPrefix}.update";
@@ -92,6 +94,7 @@ let
           "@gcEnable@"
           "@gcIntervalDays@"
           "@gc@"
+          "@current@"
         ]
         [
           (lib.escapeShellArg cfg.directory)
@@ -109,6 +112,7 @@ let
           (lib.boolToString cfg.gc.enable)
           (toString cfg.gc.intervalDays)
           (lib.getExe gc)
+          (lib.escapeShellArg "/etc/${currentUpdater}")
         ]
         (builtins.readFile ../../../lib/update/update.sh);
   };
@@ -273,12 +277,24 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = [
-      updateNow
-      updateLogs
-      updateDaemon
-      updateListener
-    ];
+    environment = {
+      systemPackages = [
+        updateNow
+        updateLogs
+        updateDaemon
+        updateListener
+      ];
+
+      etc = {
+        ${currentUpdater}.source = lib.getExe updater;
+
+        "newsyslog.d/update.conf".text = ''
+          # logfilename  [owner:group]  mode count size when flags
+          ${updateLog}  root:wheel  644  3     10240 *    NJ
+          ${listenerLog}  root:wheel  644  3     10240 *    NJ
+        '';
+      };
+    };
 
     launchd.daemons = {
       update = {
@@ -305,11 +321,5 @@ in
         };
       };
     };
-
-    environment.etc."newsyslog.d/update.conf".text = ''
-      # logfilename  [owner:group]  mode count size when flags
-      ${updateLog}  root:wheel  644  3     10240 *    NJ
-      ${listenerLog}  root:wheel  644  3     10240 *    NJ
-    '';
   };
 }

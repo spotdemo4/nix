@@ -20,9 +20,12 @@ SWITCH=@switch@
 GC_ENABLE=@gcEnable@
 GC_INTERVAL_DAYS=@gcIntervalDays@
 GC=@gc@
+# the current generation's updater, which a run waiting for idle switches to
+CURRENT=@current@
 # modified when garbage was last collected
 GC_STAMP="$STATE_DIRECTORY/gc"
 
+ARGS=("$@")
 AUTOMATIC=true
 if [ "${1:-}" = "--now" ]; then
     AUTOMATIC=false
@@ -85,12 +88,27 @@ function plan() {
     fi
 }
 
+# Starts over with the current generation's updater when the host switched to a generation
+# with a different one, such as through the update command, while this run waited. The
+# service doesn't restart when it changes, since that would stop a run in its own switch, so
+# a run that waits for days would otherwise keep its old idle check and settings.
+function follow_current_updater() {
+    local current
+    # -e, unlike -f, fails when the path is missing, such as before the first generation with it
+    current="$(readlink -e "$CURRENT" 2>/dev/null)" || return 0
+    if [ -x "$current" ] && [ "$current" != "$(readlink -e "$0")" ]; then
+        echo "the host switched to a new updater while this run waited, so starting over with it"
+        exec "$current" "${ARGS[@]}"
+    fi
+}
+
 # Returns once every check over the last IDLE_MINUTES found the host idle
 function wait_for_idle() {
     echo "waiting until the host has been idle for $IDLE_MINUTES minutes"
     local idle_since=$SECONDS
     while ((SECONDS - idle_since < IDLE_MINUTES * 60)); do
         sleep 1m
+        follow_current_updater
         if ! "${IDLE_CHECK[@]}"; then
             idle_since=$SECONDS
         fi

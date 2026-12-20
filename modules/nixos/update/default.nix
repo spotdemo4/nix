@@ -162,6 +162,8 @@ in
       stateDirectory = "/var/lib/trev-update";
 
       retryFile = "${stateDirectory}/retry";
+      # under /etc, the current generation's updater, for runs of an older one to switch to
+      currentUpdater = "trev-update/update";
 
       switch = pkgs.writeShellApplication {
         name = "update-switch";
@@ -242,6 +244,7 @@ in
               "@gcEnable@"
               "@gcIntervalDays@"
               "@gc@"
+              "@current@"
             ]
             [
               "/etc/nixos"
@@ -261,6 +264,7 @@ in
               (lib.boolToString cfg.gc.enable)
               (toString cfg.gc.intervalDays)
               (lib.getExe gc)
+              (lib.escapeShellArg "/etc/${currentUpdater}")
             ]
             (builtins.readFile ../../../lib/update/update.sh);
       };
@@ -354,10 +358,13 @@ in
           lib.optional (cfg.gc.enable && cfg.gc.optimise && config.nix.optimise.automatic)
             "trev.update.gc.optimise and nix.optimise.automatic both optimise the Nix store; disable one of them";
 
-      environment.systemPackages = [
-        updateNow
-        updateLogs
-      ];
+      environment = {
+        systemPackages = [
+          updateNow
+          updateLogs
+        ];
+        etc.${currentUpdater}.source = lib.getExe updater;
+      };
 
       services.displayManager.sessionPackages = lib.optional cfg.session.enable updateSessionDesktop;
 
