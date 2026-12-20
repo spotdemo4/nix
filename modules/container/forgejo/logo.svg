@@ -1,0 +1,26 @@
+<svg viewBox="0 0 212 212" xmlns="http://www.w3.org/2000/svg">
+  <style type="text/css">
+    circle {
+      fill: none;
+      stroke-width: 15;
+    }
+    path {
+      fill: none;
+      stroke-width: 25;
+    }
+    .sky-mocha {
+      stroke: #89dceb;
+    }
+    .sky-latte {
+      stroke: #04a5e5;
+    }
+  </style>
+  <g transform="translate(6,6)">
+    <path d="M53 82 h64" class="sky-mocha" />
+    <circle cx="35" cy="82" r="18" class="sky-mocha" />
+    <circle cx="135" cy="82" r="18" class="sky-mocha" />
+    <path d="M85 38 v92 a40 40 0 0 0 40 40 h22" class="sky-latte" />
+    <circle cx="85" cy="20" r="18" class="sky-latte" />
+    <circle cx="165" cy="170" r="18" class="sky-latte" />
+  </g>
+</svg>

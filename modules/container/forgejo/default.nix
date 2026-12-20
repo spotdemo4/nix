@@ -24,6 +24,7 @@ let
   cfg = config.trev.containers.forgejo;
 
   catppuccinTheme = pkgs.callPackage ./theme.nix { };
+  catppuccinLogo = pkgs.callPackage ./logo.nix { };
 in
 {
   options.trev.containers.forgejo = {
@@ -101,6 +102,7 @@ in
           "${volumes.forgejo-archive-cache.ref}:/data/gitea/repo-archive"
           "${./app.ini}:/data/gitea/conf/app.ini"
           "${catppuccinTheme}:/data/gitea/public/assets/css:ro"
+          "${catppuccinLogo}:/data/gitea/public/assets/img:ro"
           "${cfg.localtimePath}:/etc/localtime:ro"
         ];
         secrets = [
