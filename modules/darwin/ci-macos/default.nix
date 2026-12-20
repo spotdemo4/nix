@@ -171,6 +171,8 @@ let
         fi
         exec /usr/bin/sudo -n ${lib.getExe config.trev.ciFirewall}
       ''}";
+      # the worker's disk check takes Linux's flock
+      HOST_MIN_FREE_MIB = "";
     };
     text = builtins.readFile ../../nixos/ci-microvm/worker.sh;
   };

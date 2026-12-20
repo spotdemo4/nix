@@ -76,9 +76,14 @@ in
     slotMemory = forgejoMemory;
     # The "system-" prefix nests the slices under system.slice, so its IO caps still apply
     slicePrefix = "system-runner-forgejo-";
-    # Sparse, and each keeps at most dataDiskGiB - minFreeGiB between jobs: 4 x 32 GiB of
-    # the LXC's ~190 GB free, and the slim slots' 4 x 4 GiB
+    # The slots' disks are on a volume of their own, so CI can't fill the LXC's root, which
+    # /chromium and the other runners share: 340G on proxmox's nvme2 pool, mounted at
+    # /var/lib/ci-microvm (mp0 in /etc/pve/lxc/108.conf). It has room for every slot's sparse
+    # disk at its full size, 4 x 64 GiB and the slim slots' 4 x 12 GiB, which jobs can fill
+    # all at once; keep the two in sync.
     dataDiskGiB = 64;
+    # nothing else is on the volume, and it has ~11 GiB more than all the disks
+    hostMinFreeGiB = 4;
     slim.slots = lib.genList (_: null) slimWorkers;
     # whoever may log into the host may look into its VMs
     authorizedKeys = config.users.users.trev.openssh.authorizedKeys.keys;

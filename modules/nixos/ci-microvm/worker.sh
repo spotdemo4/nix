@@ -9,8 +9,9 @@
 # IDLE_CPUS (cpuset list the check samples, or empty for CPUS), CI_CGROUP (cgroup directory
 # whose CPU time the check doesn't count as the host's, or empty), MAX_BUSY (percent), SAMPLE
 # (seconds), WAIT_WHILE (a command, or empty), LAUNCHER (a command prefix for the VM, or
-# empty), PREPARE (a command that has to succeed before each VM starts, or empty), INTERVAL
-# and WORKERS are set by the Nix wrapper, and SLOT by the service.
+# empty), PREPARE (a command that has to succeed before each VM starts, or empty),
+# HOST_MIN_FREE_MIB (free space to leave on the disk under STATE, or empty to not check it),
+# INTERVAL and WORKERS are set by the Nix wrapper, and SLOT by the service.
 #
 # It runs on Linux hosts (modules/nixos/ci-microvm) and macOS hosts (modules/darwin/ci-vz),
 # so the Linux-only parts (/proc/stat, the tap device) only run where they're configured.
@@ -230,6 +231,61 @@ prepare() {
 }
 trap stop TERM INT
 
+# Prints the MiB that the sparse data disk at the given path can still take up on the
+# host's disk: its size, which is the given MiB for a disk that's missing or smaller (the VM
+# grows it to that) and its own for a bigger one (a disk is never shrunk), less what its
+# guest has already written
+room_mib() {
+  local path=$1 size=$2 apparent=0 blocks=0 block=0 room
+  if [[ -e $path ]]; then
+    read -r apparent blocks block < <(stat -c '%s %b %B' "$path")
+  fi
+  apparent=$((apparent / 1048576))
+  ((apparent > size)) && size=$apparent
+  room=$((size - blocks * block / 1048576))
+  echo $((room > 0 ? room : 0))
+}
+
+# Data disks are sparse, so together the slots' disks may be bigger than the free space on
+# the host's disk, and jobs that fill them at once fill the host's. QEMU then pauses each VM
+# whose writes fail, so their jobs freeze without a word until Forgejo gives up on them, and
+# the host's own services fail too. So a worker only starts a VM when the host's disk has
+# room for every running VM's data disk to grow to its full size, this slot's included, and
+# HOST_MIN_FREE_MIB on top. Each running VM's worker keeps a reservation in CLAIMS with its
+# disk's size and path, and the workers take turns under a lock to check and reserve, so two
+# can't both take the same room. A reservation only counts what its disk hasn't taken up yet,
+# which the free space no longer has. Fails, reserving nothing, when there isn't room.
+reservation=$CLAIMS/disk-$SLOT
+reserve_disk() {
+  [[ -n $HOST_MIN_FREE_MIB ]] || return 0
+  (
+    flock 9
+    local need free file size image
+    need=$(room_mib "$STATE/data.img" "$DATA_DISK_MIB")
+    for file in "$CLAIMS"/disk-*; do
+      [[ -f $file && $file != "$reservation" ]] || continue
+      read -r size image <"$file"
+      need=$((need + $(room_mib "$image" "$size")))
+    done
+    free=$(df --output=avail -m "$STATE" | tail -n 1)
+    ((free - need >= HOST_MIN_FREE_MIB)) || exit 1
+    echo "$DATA_DISK_MIB $STATE/data.img" >"$reservation"
+  ) 9>"$CLAIMS/disk.lock"
+}
+
+release_disk() {
+  [[ -n $HOST_MIN_FREE_MIB ]] || return 0
+  (
+    flock 9
+    rm -f "$reservation"
+  ) 9>"$CLAIMS/disk.lock"
+}
+
+# A worker that restarts has no VM left, since stopping its unit stops its VM
+release_disk
+# whether the last job this worker claimed found no room, so it only says so once in a row
+no_room=false
+
 # Runs the job with the given handle in a VM, and sets vm_status to the line the guest
 # reported, to "busy" when the launcher couldn't start it, or to "over" when its job ended
 # before the VM did, such as by being cancelled. Not in a command substitution, whose
@@ -356,7 +412,20 @@ while ! $stopping; do
     continue
   fi
 
+  if ! $stopping && ! reserve_disk; then
+    # another slot, or another host, may have room for the job
+    if ! $no_room; then
+      echo "The host's disk has no room for another VM's data disk to grow to its full size, so leaving jobs until it has" >&2
+      no_room=true
+    fi
+    rmdir "$CLAIMS/$handle"
+    sleep "$INTERVAL"
+    continue
+  fi
+  no_room=false
+
   if $stopping || ! prepare || ! register; then
+    release_disk
     rmdir "$CLAIMS/$handle"
     $stopping || sleep "$INTERVAL"
     continue
@@ -364,6 +433,7 @@ while ! $stopping; do
 
   echo "Starting a VM for job $handle"
   run_vm "$handle"
+  release_disk
   rmdir "$CLAIMS/$handle"
   case $vm_status in
   "exit 0")

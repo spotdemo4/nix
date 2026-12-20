@@ -24,6 +24,9 @@
 #   the job by then, which would otherwise hold the worker until jobTimeout. Workers only
 #   coordinate with the others on their host, so another host's VM may take the job. Once
 #   it has, a VM whose runner never reached Forgejo is shut down too.
+# - The VMs' data disks are sparse, so together they may be bigger than the host's free
+#   space. A worker only starts a VM when the host's disk has room for every running VM's
+#   data disk to grow to its full size, and hostMinFreeGiB on top.
 # - The VMs reach the internet through NAT, but not the host, private networks (the LAN, a
 #   WireGuard network, a tailnet) or each other.
 # - With hostCache, the host serves its Nix store as a binary cache to the VMs (and only to
@@ -143,6 +146,13 @@ let
             mem = pool.memoryMiB;
             # QEMU drops root once it has opened the tap device, KVM and the disks
             inherit user;
+            # QEMU pauses a VM whose disk write fails for lack of space on the host by default,
+            # which freezes its job without a word until Forgejo gives up on it. The guest gets
+            # the error instead, so the job fails with it.
+            qemu.extraArgs = [
+              "-global"
+              "virtio-blk-device.werror=report"
+            ];
             # The worker sets TAP to its slot's tap device, which it creates first
             extraArgsScript = "${pkgs.writeShellScript "ci-microvm-network-args" ''
               echo "-netdev tap,id=net0,ifname=$TAP,script=no,downscript=no,vhost=${
@@ -202,6 +212,7 @@ let
         gnutar
         iproute2
         jq
+        util-linux
       ];
       runtimeEnv = {
         URL = cfg.url;
@@ -230,6 +241,7 @@ let
         WORKERS = lib.length slots;
         LAUNCHER = if pool.launcher == null then "" else pool.launcher;
         PREPARE = "";
+        HOST_MIN_FREE_MIB = cfg.hostMinFreeGiB * 1024;
       };
       text = builtins.readFile ./worker.sh;
     };
@@ -483,6 +495,17 @@ in
         type = types.str;
         default = "ci-microvm";
         description = "Directory under /var/lib with each slot's disks and unused registration.";
+      };
+
+      hostMinFreeGiB = mkOption {
+        type = types.ints.unsigned;
+        default = 16;
+        description = ''
+          Free space the workers leave on the disk that holds {option}`stateDirectory`, on top
+          of the room every running VM's sparse data disk needs to grow to its full size. A
+          worker only starts a VM when there's that much room, and otherwise leaves its job to
+          other slots and hosts until there is.
+        '';
       };
 
       pollInterval = mkOption {
