@@ -34,7 +34,7 @@ in
 {
   options.trev.containers.qbittorrent = {
     enable = mkEnableOption "qBittorrent container";
-    image = mkImageOption "lscr.io/linuxserver/qbittorrent:latest@sha256:28815c59056685ecaa8a5daa56c632912093f834268f29763bb51c48600167fc";
+    image = mkImageOption "lscr.io/linuxserver/qbittorrent:latest@sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e";
     uid = mkOption {
       type = types.int;
       default = 1000;
