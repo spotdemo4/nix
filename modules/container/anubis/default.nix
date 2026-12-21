@@ -34,7 +34,7 @@ in
 {
   options.trev.containers.anubis = {
     enable = mkEnableOption "Anubis container instances";
-    image = mkImageOption "ghcr.io/techarohq/anubis:v1.29.0@sha256:cb7de96564da9b3f9de363af9f931ac7cb4cbc02243befc58387e31745b96e27";
+    image = mkImageOption "ghcr.io/techarohq/anubis:v1.29.1@sha256:077444e53e9b6b92ed8c6a71074b5327911109a6a8e1c87b57aa8ef03919f76d";
 
     instances = mkOption {
       default = { };

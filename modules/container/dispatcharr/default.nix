@@ -34,7 +34,7 @@ in
 {
   options.trev.containers.dispatcharr = {
     enable = mkEnableOption "Dispatcharr container";
-    image = mkImageOption "ghcr.io/dispatcharr/dispatcharr:0.34.1@sha256:3716ebb0aba133fe8b3d311505dc49966b7fddff742d9ab710ccd19d04658195";
+    image = mkImageOption "ghcr.io/dispatcharr/dispatcharr:0.35.0@sha256:edc4167e5fc344145ca8d5ce6db3d61a399bd8bc637fda0e1e12c60f8dbd9a66";
     uid = mkOption {
       type = types.int;
       default = 1000;
