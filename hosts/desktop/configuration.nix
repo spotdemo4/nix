@@ -76,6 +76,8 @@ in
     wl-clipboard
     yt-dlp
     zip
+    # Use the same SANE backends as the system scanimage.
+    (pkgs.callPackage ./scan { sane-backends = config.hardware.sane.backends-package; })
     inputs.agenix.packages."${stdenv.hostPlatform.system}".default
     inputs.trevbar.packages."${stdenv.hostPlatform.system}".default
   ];
