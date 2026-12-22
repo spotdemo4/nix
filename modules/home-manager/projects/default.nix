@@ -214,7 +214,7 @@ in
         {
           name = "nix";
           path = "~/dev/nix";
-          url = github "nix";
+          url = forgejo "trev" "nix";
         }
         {
           name = "nix-fix-hash";
@@ -369,7 +369,7 @@ in
         {
           name = "trevpkgs";
           path = "~/dev/trevpkgs";
-          url = github "trevpkgs";
+          url = forgejo "llc" "trevpkgs";
         }
         {
           name = "TrevDesk";

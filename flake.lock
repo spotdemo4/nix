@@ -1327,16 +1327,17 @@
       "locked": {
         "lastModified": 1797890568,
         "narHash": "sha256-WrUglS6FdEEBVr8JLcCw9H422Bi9EYV46ZahuqSieLg=",
-        "owner": "spotdemo4",
-        "repo": "trevbar",
+        "ref": "refs/tags/v0.9.2",
         "rev": "aa9cce87b5885b530b02f42c7cd84be99f704ddc",
-        "type": "github"
+        "shallow": true,
+        "type": "git",
+        "url": "https://trev.zip/llc/trevbar"
       },
       "original": {
-        "owner": "spotdemo4",
-        "ref": "v0.9.2",
-        "repo": "trevbar",
-        "type": "github"
+        "ref": "refs/tags/v0.9.2",
+        "shallow": true,
+        "type": "git",
+        "url": "https://trev.zip/llc/trevbar"
       }
     },
     "trevdesk": {
