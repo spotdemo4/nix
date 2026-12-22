@@ -45,7 +45,7 @@ in
 {
   options.trev.containers.immich = {
     enable = mkEnableOption "Immich container";
-    image = mkImageOption "ghcr.io/imagegenius/immich:3.4.3@sha256:993e2004ccbff31d10e967119e99fbaa5a19715f8581bed5518f8e054c6444a4";
+    image = mkImageOption "ghcr.io/imagegenius/immich:4.0.1@sha256:4aaec447532506e7f982897c64564e762a7648bcb5d52db03b000e2813d75b96";
 
     photosPath = mkOption {
       type = types.str;
