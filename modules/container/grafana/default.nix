@@ -27,7 +27,7 @@ in
 {
   options.trev.containers.grafana = {
     enable = mkEnableOption "the Grafana container";
-    image = mkImageOption "docker.io/grafana/grafana-enterprise:13.4.0@sha256:a57df624913e2ac2895b5dc7106064a17f3641a4dd410941e3696000a6583f9e";
+    image = mkImageOption "docker.io/grafana/grafana-enterprise:13.4.1@sha256:402b92f4afb108b7b802aac4494c3d0978bbc0013ff4bbc4243a8babf19c5539";
 
     domain = mkOption {
       type = types.str;
