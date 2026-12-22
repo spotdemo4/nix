@@ -42,12 +42,12 @@ let
       effort = "high";
       context1m = true;
     };
-    "claude-sonnet-5-5" = {
+    "claude-sonnet-5-6" = {
       alias = "sonnet";
       effort = "high";
       context1m = true;
     };
-    "claude-opus-5-5" = {
+    "claude-opus-5-6" = {
       alias = "opus";
       effort = "high";
       context1m = true;
@@ -249,13 +249,13 @@ in
 
     subagentModel = lib.mkOption {
       type = lib.types.str;
-      default = "claude-sonnet-5-5";
+      default = "claude-sonnet-5-6";
       description = "Default model used by Claude Code subagents, independently of the model aliases.";
     };
 
     model = lib.mkOption {
       type = lib.types.str;
-      default = "claude-opus-5-5";
+      default = "claude-opus-5-6";
       description = "Default model used by Claude Code.";
     };
 
@@ -269,7 +269,7 @@ in
 
     fallbackModels = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ "claude-sonnet-5-5" ];
+      default = [ "claude-sonnet-5-6" ];
       description = "Models Claude Code falls back to, in order, when the selected model is unavailable.";
     };
 

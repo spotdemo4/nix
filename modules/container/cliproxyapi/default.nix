@@ -331,7 +331,7 @@ in
               default = null;
               description = ''
                 Model prefix clients must use to reach these keys, as in
-                `<prefix>/claude-sonnet-5-5`. When set, unprefixed requests
+                `<prefix>/claude-sonnet-5-6`. When set, unprefixed requests
                 never use them.
               '';
             };

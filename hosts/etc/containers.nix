@@ -72,12 +72,12 @@
               alias = "claude-haiku-5-5";
             }
             {
-              name = "anthropic/claude-opus-5.5";
-              alias = "claude-opus-5-5";
+              name = "anthropic/claude-opus-5.6";
+              alias = "claude-opus-5-6";
             }
             {
-              name = "anthropic/claude-sonnet-5.5";
-              alias = "claude-sonnet-5-5";
+              name = "anthropic/claude-sonnet-5.6";
+              alias = "claude-sonnet-5-6";
             }
             {
               name = "anthropic/claude-fable-5.2";
