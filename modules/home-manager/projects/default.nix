@@ -182,11 +182,6 @@ in
           url = forgejo "llc" "codex-action";
         }
         {
-          name = "codex-commit";
-          path = "~/dev/codex-commit";
-          url = forgejo "llc" "codex-commit";
-        }
-        {
           name = "discord-embedder";
           path = "~/dev/discord-embedder";
           url = forgejo "llc" "discord-embedder";
@@ -202,6 +197,26 @@ in
           url = forgejo "llc" "flake-release";
         }
         {
+          name = "forks/cel-swift";
+          path = "~/dev/forks/cel-swift";
+          url = forgejo "forks" "cel-swift";
+        }
+        {
+          name = "forks/erlang-webtransport";
+          path = "~/dev/forks/erlang-webtransport";
+          url = forgejo "forks" "erlang-webtransport";
+        }
+        {
+          name = "forks/erlang_h2";
+          path = "~/dev/forks/erlang_h2";
+          url = forgejo "forks" "erlang_h2";
+        }
+        {
+          name = "forks/erlang_quic";
+          path = "~/dev/forks/erlang_quic";
+          url = forgejo "forks" "erlang_quic";
+        }
+        {
           name = "glquic";
           path = "~/dev/glquic";
           url = forgejo "llc" "glquic";
@@ -210,6 +225,16 @@ in
           name = "h3";
           path = "~/dev/h3";
           url = forgejo "forks" "h3";
+        }
+        {
+          name = "house";
+          path = "~/dev/house";
+          url = forgejo "trev" "house";
+        }
+        {
+          name = "incremental-nix";
+          path = "~/dev/incremental-nix";
+          url = forgejo "llc" "incremental-nix";
         }
         {
           name = "nix";
@@ -237,16 +262,6 @@ in
           url = forgejo "llc" "nix-shield";
         }
         {
-          name = "nixaws";
-          path = "~/dev/nixaws";
-          url = forgejo "llc" "nixaws";
-        }
-        {
-          name = "osxsdk";
-          path = "~/dev/osxsdk";
-          url = forgejo "llc" "osxsdk";
-        }
-        {
           name = "oxc-zed";
           path = "~/dev/oxc-zed";
           url = github "oxc-zed";
@@ -272,6 +287,16 @@ in
           url = forgejo "llc" "protovalidate-erlang";
         }
         {
+          name = "protovalidate-javalite";
+          path = "~/dev/protovalidate-javalite";
+          url = forgejo "llc" "protovalidate-javalite";
+        }
+        {
+          name = "protovalidate-swift";
+          path = "~/dev/protovalidate-swift";
+          url = forgejo "llc" "protovalidate-swift";
+        }
+        {
           name = "pyrowave-webgpu";
           path = "~/dev/pyrowave-webgpu";
           url = forgejo "llc" "pyrowave-webgpu";
@@ -295,6 +320,11 @@ in
           name = "solid-toast";
           path = "~/dev/solid-toast";
           url = forgejo "llc" "solid-toast";
+        }
+        {
+          name = "stellantis-tc";
+          path = "~/dev/stellantis-tc";
+          url = forgejo "quanta" "stellantis-tc";
         }
         {
           name = "stellantis-thin-client";
@@ -327,9 +357,19 @@ in
           url = forgejo "template" "kotlin";
         }
         {
+          name = "template/nix";
+          path = "~/dev/template/nix";
+          url = forgejo "template" "nix";
+        }
+        {
           name = "template/node";
           path = "~/dev/template/node";
           url = forgejo "template" "node";
+        }
+        {
+          name = "template/odin";
+          path = "~/dev/template/odin";
+          url = forgejo "template" "odin";
         }
         {
           name = "template/python";
@@ -345,6 +385,11 @@ in
           name = "template/stack";
           path = "~/dev/template/stack";
           url = forgejo "template" "stack";
+        }
+        {
+          name = "template/swift";
+          path = "~/dev/template/swift";
+          url = forgejo "template" "swift";
         }
         {
           name = "template/zig";
@@ -380,6 +425,11 @@ in
           name = "TrevRPC";
           path = "~/dev/TrevRPC";
           url = forgejo "llc" "TrevRPC";
+        }
+        {
+          name = "xdg-desktop-portal-hyprland";
+          path = "~/dev/xdg-desktop-portal-hyprland";
+          url = forgejo "forks" "xdg-desktop-portal-hyprland";
         }
       ];
       description = "Development projects available through Zed";
