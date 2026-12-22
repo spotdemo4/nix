@@ -55,6 +55,7 @@ in
         "lua"
         "neocmake"
         "nix"
+        "odin"
         "oxc"
         "proto"
         "ruff"
