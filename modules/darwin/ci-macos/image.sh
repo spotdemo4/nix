@@ -1,25 +1,39 @@
 # shellcheck shell=bash
-# Builds the macOS CI image that each job's VM is a clone of, and replaces the old one with it
-# once it's done. Run as root (`sudo ci-macos-image [IPSW]`), after each macOS or Xcode
-# update: it installs the latest macOS the host supports, or the IPSW given (a path or URL).
+# Builds a macOS CI image that jobs' VMs are clones of, and replaces the old one with it once
+# it's done. Run as root (`sudo <image>-image [IPSW]`), after each macOS or Xcode update: it
+# installs the latest macOS the host supports, or the IPSW given (a path or URL).
+#
+# The guest provisioning API below only works with guests of macOS 27 and later. An image of an
+# older macOS starts from a prebuilt one instead (BASE), which already has the CI user, with a
+# password everyone knows, auto-login and SSH; ./provision.sh turns SSH's passwords off.
 #
 # 1. Installs macOS from the IPSW, and boots it with the guest provisioning API, which
 #    creates the CI user with auto-login and SSH, and a random password that's forgotten
 #    afterwards.
-# 2. Over SSH, with a key of its own: copies the host's newest Xcode in, and runs
+# 2. Over SSH, with a key of its own: copies the host's newest Xcode in (WITH_XCODE), and runs
 #    ./provision.sh, which sets macOS up like GitHub's runner images and installs Nix, the
 #    iOS simulator runtime and the job agent (./bootstrap.sh).
 # 3. Disables System Integrity Protection in recoveryOS, typing over VNC, which the Safari
 #    interop lanes need to trust their CA. Screenshots of each step go to the work folder.
+#    Skipped if it's off already, as in the prebuilt images.
 # 4. Checks that SIP is off, removes its SSH key, and swaps the image in.
 #
 # Virtualization.framework only runs macOS guests for a user logged into the desktop, so tart
 # runs as the CI runner's user, in its session. TART, TART_HOME, RUNNER_USER, RUNNER_UID,
-# IMAGE, DISK_GIB, PROVISION (./provision.sh, ./bootstrap.sh, ./job.plist, the tools' paths
-# and Nix's settings),
+# IMAGE, BASE (an OCI image, or empty), WITH_XCODE (true or false), DISK_GIB, PROVISION
+# (./provision.sh, ./bootstrap.sh, ./job.plist, the tools' paths and Nix's settings),
 # FIREWALL, VNCDO and SSHPASS_BIN are set by the Nix wrapper.
 
 shopt -s inherit_errexit
+
+if [[ -n $BASE && $# -gt 0 ]]; then
+  echo "error: $IMAGE is built from $BASE, not from an IPSW" >&2
+  exit 1
+fi
+if [[ ! -d $TART_HOME ]]; then
+  echo "error: there's no $TART_HOME; is the volume it's on connected?" >&2
+  exit 1
+fi
 
 ipsw=${1:-latest}
 name=$IMAGE-next
@@ -73,10 +87,13 @@ wait_ssh() {
 # The host's SSH connections to the VMs get through the VMs' firewall
 "$FIREWALL"
 
-xcode=$(/usr/bin/find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -n 1)
-if [[ -z $xcode ]]; then
-  echo "error: no Xcode in /Applications to copy into the image" >&2
-  exit 1
+xcode=
+if $WITH_XCODE; then
+  xcode=$(/usr/bin/find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -n 1)
+  if [[ -z $xcode ]]; then
+    echo "error: no Xcode in /Applications to copy into the image" >&2
+    exit 1
+  fi
 fi
 
 tart delete "$name" >/dev/null 2>&1 || true
@@ -88,13 +105,23 @@ if ((free_gib < 70)) && tart list --quiet | grep -qx "$IMAGE"; then
   tart delete "$IMAGE"
 fi
 
-echo "Installing macOS from $ipsw..."
-tart create --from-ipsw "$ipsw" "$name" --disk-size "$DISK_GIB" --disk-format asif
-password=$(/usr/bin/openssl rand -hex 16)
 /usr/bin/ssh-keygen -q -t ed25519 -N "" -C ci-macos-image -f "$work/key"
-
-echo "Provisioning the CI user..."
-boot --provisioning-opts="fullName=CI,username=admin,password=$password,logsInAutomatically=true,enablesRemoteLogin=true"
+if [[ -n $BASE ]]; then
+  echo "Pulling $BASE..."
+  tart clone "$BASE" "$name"
+  # The clone keeps its own copy
+  tart delete "$BASE" || echo "warning: could not delete the pulled image" >&2
+  # Its own memory size may be more than the host can spare while jobs run
+  tart set "$name" --disk-size "$DISK_GIB" --cpu 4 --memory 4096
+  password="admin"
+  boot
+else
+  echo "Installing macOS from $ipsw..."
+  tart create --from-ipsw "$ipsw" "$name" --disk-size "$DISK_GIB" --disk-format asif
+  password=$(/usr/bin/openssl rand -hex 16)
+  echo "Provisioning the CI user..."
+  boot --provisioning-opts="fullName=CI,username=admin,password=$password,logsInAutomatically=true,enablesRemoteLogin=true"
+fi
 wait_ssh
 # The guest's first login takes a while after its SSH server comes up
 for _ in {1..30}; do
@@ -106,57 +133,62 @@ for _ in {1..30}; do
 done
 guest "sudo -S -p '' sh -c 'echo \"admin ALL=(ALL) NOPASSWD: ALL\" >/etc/sudoers.d/admin && chmod 440 /etc/sudoers.d/admin'" <<<"$password"
 
-echo "Copying $xcode..."
-# macOS's own tar, which keeps the bundle's extended attributes
-/usr/bin/tar -C /Applications -cf - "${xcode##*/}" | guest "sudo tar -C /Applications -xpf -"
+if [[ -n $xcode ]]; then
+  echo "Copying $xcode..."
+  # macOS's own tar, which keeps the bundle's extended attributes
+  /usr/bin/tar -C /Applications -cf - "${xcode##*/}" | guest "sudo tar -C /Applications -xpf -"
+fi
 
-echo "Setting up macOS, Xcode and Nix..."
+echo "Setting up macOS..."
 guest "rm -rf ~/provision && mkdir ~/provision"
 tar -C "$PROVISION" -cf - . | guest "tar -C ~/provision -xf -"
 guest "cat >~/provision/password" <<<"$password"
-guest "XCODE='$xcode' bash ~/provision/provision.sh"
+guest "XCODE='$xcode' DISK_GIB=$DISK_GIB bash ~/provision/provision.sh"
+sip=$(guest "csrutil status")
 guest "sudo shutdown -h now" || true
 wait_vm
 
-echo "Disabling System Integrity Protection in recoveryOS..."
-boot --recovery --vnc-experimental
-for _ in {1..30}; do
-  url=$(grep -o 'vnc://[^ ]*' "$work/run.log" || true)
-  [[ -n $url ]] && break
-  sleep 2
-done
-# vnc://:PASSWORD@HOST:PORT
-vnc_password=${url#vnc://:}
-vnc_password=${vnc_password%@*}
-vnc_port=${url##*:}
-screen=0
-vnc() {
-  "$VNCDO" -s "127.0.0.1::$vnc_port" -p "$vnc_password" "$@"
-  screen=$((screen + 1))
-  "$VNCDO" -s "127.0.0.1::$vnc_port" -p "$vnc_password" capture "$work/screen-$screen.png"
-}
-# The startup options' Options, then the volume, user and password to recover with. The
-# coordinates are on tart's default 1024x768 display, which VNC doubles.
-sleep 75
-vnc key right pause 1 key right pause 1 key enter
-sleep 45
-vnc move 861 745 click 1 pause 1 move 1128 1217 click 1
-sleep 15
-vnc move 1018 745 click 1 pause 1 move 1136 1217 click 1
-sleep 10
-vnc type "$password" pause 1 key enter
-sleep 20
-# Terminal, from the Utilities menu
-vnc key alt-shift-t
-sleep 10
-vnc type "csrutil disable" key enter
-sleep 10
-vnc type y key enter
-sleep 10
-vnc type "$password" key enter
-sleep 15
-vnc type halt key enter
-wait_vm
+if [[ $sip != *disabled* ]]; then
+  echo "Disabling System Integrity Protection in recoveryOS..."
+  boot --recovery --vnc-experimental
+  for _ in {1..30}; do
+    url=$(grep -o 'vnc://[^ ]*' "$work/run.log" || true)
+    [[ -n $url ]] && break
+    sleep 2
+  done
+  # vnc://:PASSWORD@HOST:PORT
+  vnc_password=${url#vnc://:}
+  vnc_password=${vnc_password%@*}
+  vnc_port=${url##*:}
+  screen=0
+  vnc() {
+    "$VNCDO" -s "127.0.0.1::$vnc_port" -p "$vnc_password" "$@"
+    screen=$((screen + 1))
+    "$VNCDO" -s "127.0.0.1::$vnc_port" -p "$vnc_password" capture "$work/screen-$screen.png"
+  }
+  # The startup options' Options, then the volume, user and password to recover with. The
+  # coordinates are on tart's default 1024x768 display, which VNC doubles.
+  sleep 75
+  vnc key right pause 1 key right pause 1 key enter
+  sleep 45
+  vnc move 861 745 click 1 pause 1 move 1128 1217 click 1
+  sleep 15
+  vnc move 1018 745 click 1 pause 1 move 1136 1217 click 1
+  sleep 10
+  vnc type "$password" pause 1 key enter
+  sleep 20
+  # Terminal, from the Utilities menu
+  vnc key alt-shift-t
+  sleep 10
+  vnc type "csrutil disable" key enter
+  sleep 10
+  vnc type y key enter
+  sleep 10
+  vnc type "$password" key enter
+  sleep 15
+  vnc type halt key enter
+  wait_vm
+fi
 
 echo "Checking the image..."
 boot
@@ -168,7 +200,7 @@ fi
 # The simulator runtimes after a reboot, logged only, as provision.sh logs them: each should be
 # listed once, and none as Unusable. It doesn't fail the build, which may have deleted the old
 # image for room already.
-guest "xcrun simctl runtime list" || true
+! $WITH_XCODE || guest "xcrun simctl runtime list" || true
 # Forget the key, which leaves the guest's SSH server with no way in, but for the keys that
 # each job's VM may get from the host (./job.sh)
 guest "rm -f ~/.ssh/authorized_keys && sudo shutdown -h now" || true

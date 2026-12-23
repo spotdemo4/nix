@@ -1,10 +1,11 @@
 # Runs Forgejo CI jobs on the Mac mini, each in a fresh VM of its own, so that no job runs on
 # the host, uses its Nix store, or sees what an earlier job left.
 #
-# - macOS jobs run in clones of a macOS image (modules/darwin/ci-macos), which
-#   `sudo ci-macos-image` builds, and has to rebuild after each macOS or Xcode update. It
-#   copies the host's newest Xcode, which is installed by hand in /Applications (`xcodes
-#   install` does it from the command line).
+# - macOS jobs run in clones of a macOS image (modules/darwin/ci-macos): macOS 27's, which
+#   `sudo ci-macos-image` builds, and has to rebuild after each macOS or Xcode update, or macOS
+#   26's, which `sudo ci-macos-26-image` does. The first copies the host's newest Xcode, which
+#   is installed by hand in /Applications (`xcodes install` does it from the command line).
+# - The macOS images are on an external SSD, since the internal one hasn't the room for two.
 # - arm64 Linux jobs run in podman containers, in NixOS VMs (modules/darwin/ci-vz).
 # - Both register instance-wide with the same token as the build host.
 # - The VMs split the mini's 12 cores and 16 GB between them, which leaves macOS a few GB; each
@@ -31,12 +32,20 @@ in
 
     ciMacos = {
       enable = true;
-      # Bump with each macOS major upgrade; the files host's ci-bridge runs macos-26 on
-      # Blacksmith
-      labels = [
-        "macos-27:host"
-        "macos-latest:host"
-      ];
+      volume = "/Volumes/ci-macos";
+      images = {
+        # The host's own macOS version: bump the label with each major upgrade
+        ci-macos.labels = [
+          "macos-27:host"
+          "macos-latest:host"
+        ];
+        # For Nix checks, which don't need Xcode
+        ci-macos-26 = {
+          labels = [ "macos-26:host" ];
+          base = "ghcr.io/cirruslabs/macos-tahoe-base@sha256:f747a1980f560701c3f91ea5559371df4d12d2ff78a4b0bf34ba2d48135bb51a";
+          xcode = false;
+        };
+      };
       registrationTokenFile = config.age.secrets.forgejo-runner.path;
       apiTokenFile = config.age.secrets.forgejo-runner-api.path;
       # The host's own, but for the store's case sensitivity, which only matters here

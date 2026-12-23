@@ -241,6 +241,7 @@ let
         MAX_BUSY = cfg.idleCores.maxBusy;
         SAMPLE = cfg.idleCores.sampleSeconds;
         WAIT_WHILE = if cfg.waitWhile == null then "" else cfg.waitWhile;
+        AVAILABLE_LABELS = "";
         INTERVAL = cfg.pollInterval;
         WORKERS = lib.length slots;
         LAUNCHER = if pool.launcher == null then "" else pool.launcher;

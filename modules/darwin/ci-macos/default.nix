@@ -1,5 +1,5 @@
-# Runs Forgejo's macOS CI jobs on a Mac, each in a fresh macOS VM: a clone of an image that
-# ./image.sh builds, deleted once its job is done.
+# Runs Forgejo's macOS CI jobs on a Mac, each in a fresh macOS VM: a clone of the image for the
+# job's label, which ./image.sh builds, deleted once its job is done.
 #
 # - The worker is modules/nixos/ci-microvm's worker.sh, with ./run.sh in place of
 #   microvm.nix's runner: it asks Forgejo for waiting jobs it can take, and only starts a VM
@@ -21,7 +21,9 @@
 #   ProxyCommand (see modules/home-manager/ssh). ./run.sh writes the VM's address where
 #   other users of the host can read it.
 # - Apple's licence allows two macOS VMs at a time, so there's one worker, which leaves room
-#   for an image build.
+#   for an image build. It takes the jobs of every image, one at a time.
+# - The images can be on an external volume. While it's gone, or an image is, the worker leaves
+#   the jobs that need it waiting.
 {
   config,
   lib,
@@ -39,7 +41,7 @@ let
   inherit (cfg) user uid;
   home = "/Users/${user}";
   stateDirectory = "/var/lib/ci-macos";
-  tartHome = "${stateDirectory}/tart";
+  tartHome = if cfg.volume == null then "${stateDirectory}/tart" else "${cfg.volume}/tart";
   state = "${stateDirectory}/1";
   claims = "${stateDirectory}/claims";
   log = "${stateDirectory}/worker.log";
@@ -47,7 +49,15 @@ let
   # Only the user loads it, from its own LaunchAgents rather than /Library/LaunchAgents, which
   # every user's session would load
   agent = "${home}/Library/LaunchAgents/${label}.plist";
-  image = "ci-macos";
+  labels = lib.concatMap (image: image.labels) (lib.attrValues cfg.images);
+  # `label=image` pairs, with the names jobs ask for in runs-on
+  labelImages = lib.concatStringsSep " " (
+    lib.concatLists (
+      lib.mapAttrsToList (
+        name: image: map (label: "${lib.head (lib.splitString ":" label)}=${name}") image.labels
+      ) cfg.images
+    )
+  );
   # the running VM's address, for ci-macos-ssh-proxy; outside the state directory, which has
   # the runner's registration
   addressDirectory = "/var/lib/ci-macos-address";
@@ -80,7 +90,7 @@ let
     runner = {
       file = "/Users/admin/ci/runner.json";
       capacity = 1;
-      inherit (cfg) labels;
+      inherit labels;
       # The tools and Nix on top of macOS's own
       envs.PATH = lib.concatStringsSep ":" (
         map (package: "${lib.getBin package}/bin") cfg.tools
@@ -110,7 +120,7 @@ let
     ];
     runtimeEnv = {
       TART = tart;
-      IMAGE = image;
+      IMAGES = labelImages;
       VCPUS = cfg.vcpus;
       MEMORY_MIB = cfg.memoryMiB;
       CONFIG = runnerConfig;
@@ -142,7 +152,7 @@ let
     runtimeEnv = {
       URL = cfg.url;
       RUNNER_NAME = cfg.name;
-      LABELS = lib.concatStringsSep "," cfg.labels;
+      LABELS = lib.concatStringsSep "," labels;
       REGISTRATION_TOKEN = cfg.registrationTokenFile;
       API_TOKEN = cfg.apiTokenFile;
       STATE = state;
@@ -163,16 +173,20 @@ let
       MAX_BUSY = 0;
       SAMPLE = 0;
       WAIT_WHILE = "";
+      # The labels whose image is there, so that a missing one, or a missing volume, only
+      # leaves its own jobs waiting. Looks for tart's files, since it runs for every poll.
+      AVAILABLE_LABELS = "${pkgs.writeShellScript "ci-macos-available-labels" ''
+        for pair in ${labelImages}; do
+          if [[ -e ${tartHome}/vms/''${pair#*=}/config.json ]]; then
+            echo "''${pair%%=*}"
+          fi
+        done
+      ''}";
       INTERVAL = cfg.pollInterval;
       WORKERS = 1;
       LAUNCHER = "";
-      # No job is taken without an image to run it in. The firewall needs root, which sudo
-      # gives the user for that alone.
+      # The firewall needs root, which sudo gives the user for that alone
       PREPARE = "${pkgs.writeShellScript "ci-macos-prepare" ''
-        if ! ${tart} list --quiet | /usr/bin/grep -qx ${image}; then
-          echo "error: there's no macOS CI image yet; build one with \`sudo ci-macos-image\`" >&2
-          exit 1
-        fi
         exec /usr/bin/sudo -n ${lib.getExe config.trev.ciFirewall}
       ''}";
       # the worker's disk check takes Linux's flock
@@ -210,26 +224,31 @@ let
     cp ${nixConfig} $out/nix.custom.conf
   '';
 
-  imageBuild = pkgs.writeShellApplication {
-    name = "ci-macos-image";
-    runtimeInputs = with pkgs; [
-      coreutils
-      gnugrep
-    ];
-    runtimeEnv = {
-      TART = tart;
-      TART_HOME = tartHome;
-      RUNNER_USER = user;
-      RUNNER_UID = uid;
-      IMAGE = image;
-      DISK_GIB = cfg.diskGiB;
-      PROVISION = provision;
-      FIREWALL = lib.getExe config.trev.ciFirewall;
-      VNCDO = lib.getExe' pkgs.vncdotool "vncdo";
-      SSHPASS_BIN = lib.getExe pkgs.sshpass;
+  # The command that builds an image: `<image>-image`
+  imageBuild =
+    name: image:
+    pkgs.writeShellApplication {
+      name = "${name}-image";
+      runtimeInputs = with pkgs; [
+        coreutils
+        gnugrep
+      ];
+      runtimeEnv = {
+        TART = tart;
+        TART_HOME = tartHome;
+        RUNNER_USER = user;
+        RUNNER_UID = uid;
+        IMAGE = name;
+        BASE = if image.base == null then "" else image.base;
+        WITH_XCODE = lib.boolToString image.xcode;
+        DISK_GIB = cfg.diskGiB;
+        PROVISION = provision;
+        FIREWALL = lib.getExe config.trev.ciFirewall;
+        VNCDO = lib.getExe' pkgs.vncdotool "vncdo";
+        SSHPASS_BIN = lib.getExe pkgs.sshpass;
+      };
+      text = builtins.readFile ./image.sh;
     };
-    text = builtins.readFile ./image.sh;
-  };
 
   agentPlist = pkgs.writeText "${label}.plist" (
     lib.generators.toPlist { escape = true; } {
@@ -306,10 +325,46 @@ in
       description = "Forgejo instance the runners take jobs from.";
     };
 
-    labels = mkOption {
-      type = types.listOf types.str;
-      example = [ "macos-latest:host" ];
-      description = "Runner labels, in the registration form `name:host`.";
+    images = mkOption {
+      type = types.attrsOf (
+        types.submodule {
+          options = {
+            labels = mkOption {
+              type = types.listOf types.str;
+              example = [ "macos-latest:host" ];
+              description = "Runner labels whose jobs run in the image, in the registration form `name:host`.";
+            };
+
+            base = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              example = "ghcr.io/cirruslabs/macos-tahoe-base@sha256:...";
+              description = ''
+                Prebuilt tart image to build from, with an `admin` user whose password is
+                `admin`, auto-login and SSH. An image of macOS 26 or older needs one, since
+                only macOS 27 and later can be set up from Apple's restore image unattended.
+              '';
+            };
+
+            xcode = mkOption {
+              type = types.bool;
+              default = true;
+              description = "Whether to copy the host's newest Xcode in, and install the iOS simulator runtime.";
+            };
+          };
+        }
+      );
+      description = ''
+        Images that jobs run in, by tart's name for them. `sudo <name>-image` builds one, and
+        its jobs wait until it has.
+      '';
+    };
+
+    volume = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "/Volumes/ci-macos";
+      description = "Mount point of the APFS volume to keep the images and VMs on, or null for the startup disk.";
     };
 
     registrationTokenFile = mkOption {
@@ -440,7 +495,7 @@ in
 
       nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "tart";
 
-      environment.systemPackages = [ imageBuild ] ++ lib.optional ssh sshProxy;
+      environment.systemPackages = lib.mapAttrsToList imageBuild cfg.images ++ lib.optional ssh sshProxy;
 
       # A regular account in staff, as GitHub's macOS runners' is, but not an admin
       users = {
@@ -473,7 +528,31 @@ in
       system.activationScripts.postActivation.text = ''
         echo "setting up the macOS CI worker..." >&2
 
-        install -d -m 0700 -o ${toString uid} -g staff ${stateDirectory} ${tartHome}
+        install -d -m 0700 -o ${toString uid} -g staff ${stateDirectory}
+        ${
+          if cfg.volume == null then
+            ''
+              install -d -m 0700 -o ${toString uid} -g staff ${tartHome}
+            ''
+          else
+            ''
+              # Not created while the volume is gone: the folder would be on the startup disk
+              if /sbin/mount | /usr/bin/grep -F ' on ${cfg.volume} (' >/dev/null; then
+                # macOS ignores the owners of files on external volumes by default, which would
+                # let every user of the host read the VMs' disks
+                if /usr/sbin/diskutil info ${cfg.volume} | /usr/bin/grep 'Owners: *Disabled' >/dev/null; then
+                  /usr/sbin/diskutil enableOwnership ${cfg.volume} >&2
+                  if [[ -d ${tartHome} ]]; then
+                    chown -R ${toString uid}:staff ${tartHome}
+                  fi
+                fi
+                /usr/bin/mdutil -i off ${cfg.volume} >/dev/null || true
+                install -d -m 0700 -o ${toString uid} -g staff ${tartHome}
+              else
+                printf >&2 '\e[1;33mwarning: ${cfg.volume} is not mounted, so macOS CI jobs wait until it is\e[0m\n'
+              fi
+            ''
+        }
         install -d -m 0755 -o ${toString uid} -g staff ${addressDirectory}
 
         # Auto-login needs the account's password in /etc/kcpassword, so the user gets a random
@@ -515,10 +594,11 @@ in
         /usr/bin/sudo --user=${user} -- /usr/bin/defaults write com.apple.SetupAssistant \
           LastSeenBuddyBuildVersion "$(/usr/bin/sw_vers -buildVersion)"
 
-        if ! /usr/bin/sudo --user=${user} -- /usr/bin/env TART_HOME=${tartHome} ${tart} list --quiet 2>/dev/null |
-          /usr/bin/grep -qx ${image}; then
-          printf >&2 '\e[1;33mwarning: there is no macOS CI image yet, so macOS jobs cannot run; build one with `sudo ci-macos-image`\e[0m\n'
-        fi
+        for image in ${lib.escapeShellArgs (lib.attrNames cfg.images)}; do
+          if [[ ! -e ${tartHome}/vms/$image/config.json ]]; then
+            printf >&2 '\e[1;33mwarning: there is no %s image, so its macOS CI jobs wait; build it with `sudo %s-image`\e[0m\n' "$image" "$image"
+          fi
+        done
 
         /usr/bin/install -d -o ${user} -g staff ${home}/Library/LaunchAgents
         if ! /usr/bin/cmp -s ${agentPlist} ${agent}; then

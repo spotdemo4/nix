@@ -3,10 +3,10 @@
 # the worker's state directory (the working directory), with the job in input.img, and the
 # guest's report copied to status.img, where the worker reads it while the VM runs too.
 #
-# The VM is a fresh clone of the image, deleted afterwards. It shares two folders with the
+# The VM is a fresh clone of the image for the job's label, deleted afterwards. It shares two folders with the
 # guest: input/, read-only, with the job script (./job.sh), input.img's registration and
 # handle, the runner's config and the paths of the tools, and status/, which the guest reports
-# in. TART, IMAGE, VCPUS, MEMORY_MIB, CONFIG, PATHS, JOB, START_TIMEOUT (seconds),
+# in. TART, IMAGES (`label=image` pairs, separated by spaces), VCPUS, MEMORY_MIB, CONFIG, PATHS, JOB, START_TIMEOUT (seconds),
 # AUTHORIZED_KEYS (the SSH keys ./job.sh lets in, or empty) and ADDRESS (where the VM's address
 # goes for ci-macos-ssh-proxy, or empty) are set by the Nix wrapper, and SLOT by the worker's
 # agent.
@@ -34,7 +34,17 @@ install -m 0755 "$JOB" input/job.sh
 [[ -z $AUTHORIZED_KEYS ]] || cp "$AUTHORIZED_KEYS" input/authorized_keys
 : >status.img
 
-"$TART" clone "$IMAGE" "$name"
+label=$(<input/label)
+image=
+for pair in $IMAGES; do
+  [[ ${pair%%=*} != "$label" ]] || image=${pair#*=}
+done
+if [[ -z $image ]]; then
+  echo "error: there's no image for the label $label" >&2
+  exit 1
+fi
+
+"$TART" clone "$image" "$name"
 "$TART" set "$name" --cpu "$VCPUS" --memory "$MEMORY_MIB"
 
 "$TART" run --no-graphics --dir "input:$PWD/input:ro" --dir "status:$PWD/status" "$name" &

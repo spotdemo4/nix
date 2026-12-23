@@ -229,6 +229,7 @@ let
         MAX_BUSY = 0;
         SAMPLE = 0;
         WAIT_WHILE = "";
+        AVAILABLE_LABELS = "";
         INTERVAL = cfg.pollInterval;
         WORKERS = cfg.workers;
         LAUNCHER = "";

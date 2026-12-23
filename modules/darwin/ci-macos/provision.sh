@@ -1,14 +1,36 @@
 #!/bin/bash
 # Sets up a fresh macOS guest as the CI image, run in it over SSH by ./image.sh as the CI
-# user, which the guest provisioning API created with auto-login and SSH. ./image.sh copies
-# the files it needs into ~/provision first: the job agent's script (bootstrap.sh) and launch
-# agent (job.plist), the Nix store paths of the runner and tools (paths), Nix's settings
+# user, which has auto-login and SSH already. ./image.sh copies the files it needs into
+# ~/provision first: the job agent's script (bootstrap.sh) and launch agent (job.plist), the Nix store paths of the runner and tools (paths), Nix's settings
 # (nix.custom.conf), and the user's password (password).
-# XCODE (the Xcode to select, already copied into /Applications) is set by ./image.sh.
+# XCODE (the Xcode to select, already copied into /Applications, or empty for an image without
+# one) and DISK_GIB (the size of the disk) are set by ./image.sh.
 
 set -euo pipefail
 
 provision=$HOME/provision
+
+# A prebuilt image's disk was smaller, and its recovery partition is in the way of growing its
+# APFS container into the rest. Jobs' VMs have no use for that partition.
+# resizeContainer takes the container's physical store, the partition that grows, as well as the
+# container itself
+store=$(diskutil info -plist / | plutil -extract APFSPhysicalStores.0.APFSPhysicalStore raw -)
+size_gib() { echo $(($(diskutil info -plist / | plutil -extract APFSContainerSize raw -) / 1073741824)); }
+if (($(size_gib) < DISK_GIB - 10)); then
+  recovery=$(diskutil list disk0 | awk '/Apple_APFS_Recovery/ { print $NF }')
+  # Moves the partition table's copy at the end of the disk to its new end
+  echo y | sudo diskutil repairDisk disk0
+  [[ -z $recovery ]] || sudo diskutil eraseVolume free none "$recovery"
+  sudo diskutil apfs resizeContainer "$store" 0
+  if (($(size_gib) < DISK_GIB - 10)); then
+    echo "error: the disk's container is still only $(size_gib) GiB" >&2
+    exit 1
+  fi
+fi
+
+# SSH with keys only, since the password may be one everyone knows
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' |
+  sudo tee /etc/ssh/sshd_config.d/000-ci.conf >/dev/null
 
 # Public DNS servers: the host's DNS proxy, which DHCP hands out, is at an address the host's
 # firewall keeps the VMs from
@@ -40,9 +62,11 @@ kill -9 "$safari" 2>/dev/null || true
 sudo safaridriver --enable
 
 # Xcode, as the active developer directory, with its licence and first-launch packages
-sudo xcode-select --switch "$XCODE"
-sudo xcodebuild -license accept
-sudo xcodebuild -runFirstLaunch
+if [[ -n $XCODE ]]; then
+  sudo xcode-select --switch "$XCODE"
+  sudo xcodebuild -license accept
+  sudo xcodebuild -runFirstLaunch
+fi
 
 # The iOS simulator runtime, exported and then imported. A runtime that `-downloadPlatform`
 # installs gets a second registration in every VM cloned from the image: a cryptex mount of its
@@ -50,7 +74,7 @@ sudo xcodebuild -runFirstLaunch
 # unmounts the volume the simulator runs from, which shuts it down ("Malformed bundle does not
 # contain an identifier", then "runtime profile not found"). An imported runtime registers once,
 # under /Library/Developer/CoreSimulator/Cryptex/Images, and keeps it in every clone.
-if ! xcrun simctl list runtimes available --json | grep -q '"platform" : "iOS"'; then
+if [[ -n $XCODE ]] && ! xcrun simctl list runtimes available --json | grep -q '"platform" : "iOS"'; then
   # `-exportPath` installs what it downloads as well, and those copies stay registered beside the
   # imported ones, as "Unusable - Cryptex Mount Preferred", each with a disk image of its own.
   # They're the runtimes the download adds, deleted once the imports are in. Their IDs come from
@@ -98,7 +122,7 @@ if ! xcrun simctl list runtimes available --json | grep -q '"platform" : "iOS"';
   done <<<"$downloaded"
 fi
 # Logged for the image log only: each runtime should be listed once, and none as Unusable
-xcrun simctl runtime list || true
+[[ -z $XCODE ]] || xcrun simctl runtime list || true
 
 # Nix, with a store of its own
 if [[ ! -x /nix/var/nix/profiles/default/bin/nix ]]; then

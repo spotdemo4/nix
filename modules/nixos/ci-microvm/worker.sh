@@ -11,6 +11,8 @@
 # (seconds), WAIT_WHILE (a command, or empty), LAUNCHER (a command prefix for the VM, or
 # empty), PREPARE (a command that has to succeed before each VM starts, or empty),
 # HOST_MIN_FREE_MIB (free space to leave on the disk under STATE, or empty to not check it),
+# AVAILABLE_LABELS (a command that prints the names of the labels whose jobs can run right now,
+# one a line, or empty when that's always all of LABELS),
 # HOLD_DIRECTORY (where the host's update holds off new jobs, or empty without one), PS (the
 # ps the update records its start time with),
 # INTERVAL and WORKERS are set by the Nix wrapper, and SLOT by the service.
@@ -134,18 +136,25 @@ job_waiting() {
   jq -e --arg handle "$1" 'any(.[]; .handle == $handle)' <<<"$jobs" >/dev/null || return 1
 }
 
-# Prints the handle of the oldest waiting job that this runner can take and that no other
-# worker has claimed, and claims it. Fails when there's none.
+# Prints the handle and first label of the oldest waiting job that this runner can take right
+# now and that no other worker has claimed, and claims it. Fails when there's none.
 claim_job() {
-  local handles handle
-  handles=$(waiting_jobs | jq -r 'sort_by(.id) | .[].handle') || return 1
-  for handle in $handles; do
+  local jobs handle label available=("${label_names[@]}")
+  if [[ -n $AVAILABLE_LABELS ]]; then
+    mapfile -t available < <("$AVAILABLE_LABELS")
+    ((${#available[@]} > 0)) || return 1
+  fi
+  jobs=$(waiting_jobs | jq -r '
+    map(select(all(.runs_on[]; IN($ARGS.positional[]))))
+    | sort_by(.id) | .[] | "\(.handle) \(.runs_on[0])"
+  ' --args "${available[@]}") || return 1
+  while read -r handle label; do
     # mkdir is atomic, so only one worker gets each job
-    if mkdir "$CLAIMS/$handle" 2>/dev/null; then
-      echo "$handle"
+    if [[ -n $handle ]] && mkdir "$CLAIMS/$handle" 2>/dev/null; then
+      echo "$handle $label"
       return 0
     fi
-  done
+  done <<<"$jobs"
   return 1
 }
 
@@ -320,12 +329,12 @@ release_disk
 # whether the last job this worker claimed found no room, so it only says so once in a row
 no_room=false
 
-# Runs the job with the given handle in a VM, and sets vm_status to the line the guest
+# Runs the job with the given handle and label in a VM, and sets vm_status to the line the guest
 # reported, to "busy" when the launcher couldn't start it, or to "over" when its job ended
 # before the VM did, such as by being cancelled. Not in a command substitution, whose
 # subshell the trap above couldn't reach.
 run_vm() {
-  local handle=$1 input launcher status=0 sleeper finished deleted_at='' shut_down=false
+  local handle=$1 label=$2 input launcher status=0 sleeper finished deleted_at='' shut_down=false
   # Whether the job has stopped waiting since the VM started: its runner took it, or it was
   # cancelled or taken by another runner, which the runner finds out itself
   local left_waiting=false waiting started_at left_at
@@ -339,6 +348,7 @@ run_vm() {
   input=$(mktemp -d)
   cp "$STATE/runner.json" "$input/runner.json"
   echo "$handle" >"$input/handle"
+  echo "$label" >"$input/label"
   if [[ -n $GUEST_ADDRESS ]]; then
     echo "$GUEST_ADDRESS" >"$input/address"
     echo "$GATEWAY" >"$input/gateway"
@@ -441,11 +451,12 @@ sleep $(((SLOT - 1) * INTERVAL / WORKERS))
 
 failures=0
 while ! $stopping; do
-  if held || ! cores_idle || ! handle=$(claim_job); then
+  if held || ! cores_idle || ! claimed=$(claim_job); then
     sleep "$INTERVAL" &
     wait $! || true
     continue
   fi
+  read -r handle label <<<"$claimed"
 
   $stopping || drop_oversized_disk
   if ! $stopping && ! reserve_disk; then
@@ -471,7 +482,7 @@ while ! $stopping; do
   fi
 
   echo "Starting a VM for job $handle"
-  run_vm "$handle"
+  run_vm "$handle" "$label"
   release_disk
   rmdir "$CLAIMS/$handle"
   case $vm_status in

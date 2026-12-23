@@ -102,14 +102,16 @@
         KbdInteractiveAuthentication = false;
       };
     };
+    # Off while the mini host runs all of its labels' jobs. It can't be left on for the ones the
+    # mini has no room for: the mini only registers a runner for a job it has taken, so while
+    # it's idle, ci-bridge sees none and sends every job to Blacksmith at once.
     ci-bridge = {
-      enable = true;
+      enable = false;
       forgejo.url = "https://trev.zip";
       github = {
         repo = "trev-zip/bridge";
         private = false;
       };
-      # macos-27 and arm64 Linux jobs run on the mini host instead
       labels = [
         "macos-26=blacksmith-6vcpu-macos-26"
       ];
