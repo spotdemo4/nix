@@ -2,6 +2,7 @@
   config,
   inputs,
   lib,
+  pkgs,
   ...
 }:
 let
@@ -96,6 +97,10 @@ in
     };
 
     # symlinked extensions are loaded as dev extensions, which zed doesn't auto-update
-    xdg.dataFile."zed/extensions/installed/catppuccin-icons".source = inputs.catppuccin-zed-icons;
+    xdg.dataFile = {
+      "zed/extensions/installed/catppuccin-icons".source = inputs.catppuccin-zed-icons;
+      # not in the extension registry yet
+      "zed/extensions/installed/blood".source = pkgs.trev.zed-blood;
+    };
   };
 }
