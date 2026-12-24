@@ -1295,16 +1295,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1797372244,
-        "narHash": "sha256-JZC+9txPwpJVQ/QYN/i2f339l3m3usWgfhcTbf2DXm4=",
-        "ref": "refs/tags/v0.9.4",
-        "rev": "fb65e37cf128b45a58a9313f3e854597e6973c85",
+        "lastModified": 1798149720,
+        "narHash": "sha256-tB5wVECq+oqOt8e9srH11KGi0HSnD7wcvAgLZy2EvCY=",
+        "ref": "refs/tags/v0.9.5",
+        "rev": "48026b890505953451d9ee3c4da1ee95458e5bb9",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/trev-proxy"
       },
       "original": {
-        "ref": "refs/tags/v0.9.4",
+        "ref": "refs/tags/v0.9.5",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/trev-proxy"
