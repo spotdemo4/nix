@@ -160,7 +160,7 @@
 
     # ci-bridge
     ci-bridge = {
-      url = "git+https://trev.zip/llc/ci-bridge?ref=refs/tags/v0.3.7&shallow=1";
+      url = "git+https://trev.zip/llc/ci-bridge?ref=refs/tags/v0.3.8&shallow=1";
       inputs = {
         systems.follows = "systems";
         nixpkgs.follows = "nixpkgs";
