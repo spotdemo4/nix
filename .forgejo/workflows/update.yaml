@@ -2,7 +2,7 @@ name: update
 
 on:
   schedule:
-    - cron: "0 * * * *" # every hour
+    - cron: "0 */8 * * *" # every 8 hours, one run must be in the 0-3 window in renovate.jsonc
   workflow_dispatch:
     inputs:
       debug:
