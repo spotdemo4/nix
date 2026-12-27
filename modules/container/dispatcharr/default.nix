@@ -34,7 +34,7 @@ in
 {
   options.trev.containers.dispatcharr = {
     enable = mkEnableOption "Dispatcharr container";
-    image = mkImageOption "ghcr.io/dispatcharr/dispatcharr:0.35.0@sha256:edc4167e5fc344145ca8d5ce6db3d61a399bd8bc637fda0e1e12c60f8dbd9a66";
+    image = mkImageOption "ghcr.io/dispatcharr/dispatcharr:0.35.1@sha256:0885574e929b77e7b7d2f5ab9715b0b731dc84757411a9543aeb6acef35673f5";
     uid = mkOption {
       type = types.int;
       default = 1000;
@@ -109,6 +109,8 @@ in
             REDIS_HOST = "localhost";
             CELERY_BROKER_URL = "redis://localhost:6379/0";
           };
+          # The bundled PostgreSQL's parallel queries can outgrow Podman's default 64 MB /dev/shm
+          shmSize = "256m";
           volumes = [ "${volumes.dispatcharr.ref}:/data" ];
           networks = [ "container:${gluetun.ref}" ];
         };
