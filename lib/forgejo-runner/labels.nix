@@ -5,10 +5,10 @@ rec {
     "ubuntu-latest:docker://gitea/runner-images:ubuntu-latest@sha256:84d1dc7112959c55e75b4c91d6c8877d2a03a8bdbe7f0d3fdcd2b54924dd90ce"
     "ubuntu-24.04:docker://gitea/runner-images:ubuntu-24.04@sha256:103891f133c66b47951861b1af639d729946b2ace417eec815b3fd7cf9732d9d"
     "ubuntu-24.04-arm:docker://gitea/runner-images:ubuntu-24.04@sha256:e34fb27ad655bf1fb20d1ae6bbb71650ca29f286b3cf67e3e86dd91a90fd2976" # arch=arm64
-    "ubuntu-26.04:docker://trev.zip/llc/runner-images:ubuntu-26.04@sha256:5ef37a9c21c35d9bee3f26d6dfb1290d52c932950a69a5ee5b6ba6850a375789"
-    "ubuntu-26.04-arm:docker://trev.zip/llc/runner-images:ubuntu-26.04-arm@sha256:6438b2c6f65455c91d0ab4ccc4af3767c66426b26fe3c279924bd833aaa1fab8" # arch=arm64
+    "ubuntu-26.04:docker://trev.zip/llc/runner-images:ubuntu-26.04@sha256:11f12a68cd36e8cbe6500056c354ccabaae569d822cb79aa49dac37b409392d5"
+    "ubuntu-26.04-arm:docker://trev.zip/llc/runner-images:ubuntu-26.04-arm@sha256:a6701b98502b5d5c5d1d81ff8b0311d608fff4e5b7fb8081c6cb8de98b0fbbb7" # arch=arm64
     # GitHub's ubuntu-slim is a lightweight Ubuntu job container, as is ubuntu-26.04 here
-    "ubuntu-slim:docker://trev.zip/llc/runner-images:ubuntu-26.04@sha256:5ef37a9c21c35d9bee3f26d6dfb1290d52c932950a69a5ee5b6ba6850a375789"
+    "ubuntu-slim:docker://trev.zip/llc/runner-images:ubuntu-26.04@sha256:11f12a68cd36e8cbe6500056c354ccabaae569d822cb79aa49dac37b409392d5"
     "nixos-latest:docker://nixos/nix:2.36.1@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90"
   ];
 
