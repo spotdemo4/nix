@@ -55,6 +55,23 @@ export function pruneGraph(graph, assemblyPaths) {
   };
 }
 
+// Picks what to build from the hosts' own build plan, leaving out the assembly derivations.
+// Planning from the hosts, rather than from every candidate, skips build tools that only
+// already cached packages need: those may not be cached themselves, or even build.
+export function selectBuilds(willBuild, { candidates, excluded }) {
+  const candidateSet = new Set(candidates);
+  const unexpected = willBuild.filter(
+    (drvPath) => !candidateSet.has(drvPath) && !excluded.has(drvPath),
+  );
+  if (unexpected.length > 0) {
+    throw new Error(
+      `The build plan includes derivations missing from the graph:\n${unexpected.join("\n")}`,
+    );
+  }
+
+  return willBuild.filter((drvPath) => candidateSet.has(drvPath));
+}
+
 export function normalizeGraph(document, storeDir = "/nix/store") {
   if (!("derivations" in document)) return document;
 
@@ -287,7 +304,7 @@ export async function main() {
     throw new Error("No dependency derivations remain after excluding assembly outputs");
 
   const plan = await group("Query binary caches", () =>
-    queryBuildPlan(({ fresh }) => dryRun(candidates, { cwd, quiet: true, fresh })),
+    queryBuildPlan(({ fresh }) => dryRun(roots, { cwd, quiet: true, fresh })),
   );
 
   if (plan.unknown.length > 0) {
@@ -300,17 +317,13 @@ export async function main() {
     );
   }
 
-  const candidateSet = new Set(candidates);
-  const unexpected = plan.willBuild.filter((drvPath) => !candidateSet.has(drvPath));
-  if (unexpected.length > 0) {
-    throw new Error(`The build plan includes excluded derivations:\n${unexpected.join("\n")}`);
-  }
+  const needed = selectBuilds(plan.willBuild, { candidates, excluded });
 
   const buildPlan =
-    plan.willBuild.length === 0
+    needed.length === 0
       ? { willBuild: [], willFetch: [], unknown: [], unparsed: [] }
       : await group("Plan uncached builds", () =>
-          queryBuildPlan(({ fresh }) => dryRun(plan.willBuild, { cwd, fresh })),
+          queryBuildPlan(({ fresh }) => dryRun(needed, { cwd, fresh })),
         );
 
   if (buildPlan.unknown.length > 0) {
@@ -323,6 +336,7 @@ export async function main() {
     );
   }
 
+  const candidateSet = new Set(candidates);
   const unexpectedBuilds = buildPlan.willBuild.filter((drvPath) => !candidateSet.has(drvPath));
   if (unexpectedBuilds.length > 0) {
     throw new Error(

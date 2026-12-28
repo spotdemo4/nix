@@ -7,6 +7,7 @@ import {
   parseBuildPlan,
   pruneGraph,
   queryBuildPlan,
+  selectBuilds,
 } from "./index.mjs";
 
 test("evaluates hosts one at a time", async () => {
@@ -107,6 +108,27 @@ test("prunes assembly derivations and their dependents", () => {
     "/store/system-path.drv",
     "/store/wrapper.drv",
   ]);
+});
+
+test("selects the hosts' uncached dependencies without the assembly derivations", () => {
+  const builds = selectBuilds(["/store/root.drv", "/store/package.drv"], {
+    // the tool only builds a package that is already cached, so the hosts' plan omits it
+    candidates: ["/store/package.drv", "/store/cached-package.drv", "/store/tool.drv"],
+    excluded: new Set(["/store/root.drv"]),
+  });
+
+  assert.deepEqual(builds, ["/store/package.drv"]);
+});
+
+test("rejects planned builds that are missing from the graph", () => {
+  assert.throws(
+    () =>
+      selectBuilds(["/store/other.drv"], {
+        candidates: ["/store/package.drv"],
+        excluded: new Set(["/store/root.drv"]),
+      }),
+    /missing from the graph:\n\/store\/other\.drv/,
+  );
 });
 
 test("parses build, fetch, and unknown paths", () => {
