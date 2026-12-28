@@ -8,8 +8,8 @@
 # its build users are its own too, and the host's nix-daemon can't kill its builds.
 #
 # The worker runs the VM from the slot's state directory, where its disks live:
-# - data.img: mounted at /var/lib/ci. The guest grows its filesystem to fill the image, which
-#   the worker grows when the slot's data disk size goes up.
+# - data.img: a btrfs filesystem, mounted at /var/lib/ci. The guest grows it to fill the
+#   image, which the worker grows when the slot's data disk size goes up.
 # - input.img, read-only: a tar archive with the runner's one-job registration
 #   (runner.json), the handle of the job to take, and with a static network, the VM's
 #   address and gateway.
@@ -79,11 +79,10 @@ let
       config.virtualisation.podman.package
     ]
     ++ (with pkgs; [
+      btrfs-progs
       coreutils
-      e2fsprogs
       forgejo-runner
       jq
-      util-linux
     ]);
     runtimeEnv = {
       CONFIG = runnerConfig;
@@ -101,10 +100,15 @@ in
 {
   fileSystems.${data} = {
     device = disks.data;
-    fsType = "ext4";
+    fsType = "btrfs";
     autoResize = true;
     options = [
-      "discard"
+      # The jobs' /nix stores and builds, which fill the disk, compress to about 40%. Without
+      # -force it's 50%: btrfs's guess at what's worth compressing leaves a third of it raw.
+      "compress-force=zstd:1"
+      # Gives freed space back to the host's sparse image right away. btrfs's default, async,
+      # is throttled, so most of it would still be waiting when the VM powers off.
+      "discard=sync"
       "noatime"
     ];
   };

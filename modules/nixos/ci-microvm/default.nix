@@ -168,6 +168,14 @@ let
               {
                 image = "data.img";
                 label = "ci-data";
+                fsType = "btrfs";
+                # One copy of the metadata, since the disk only holds what can be made again.
+                # The Mac's guest (modules/darwin/ci-vz) formats its own disk, with systemd,
+                # which takes no options, so that one keeps btrfs's default of two.
+                mkfsExtraArgs = [
+                  "--metadata"
+                  "single"
+                ];
                 # the guest mounts it itself, with discard so freed space goes back to the
                 # sparse image
                 mountPoint = null;

@@ -82,8 +82,9 @@ in
     # disk at its full size, 4 x 64 GiB and the slim slots' 4 x 12 GiB, which jobs can fill
     # all at once; keep the two in sync.
     dataDiskGiB = 64;
-    # Checks with big closures fill most of the disk: TrevRPC's /nix alone passes 37 GiB. That
-    # leaves ~10 GiB for the images and caches kept between jobs.
+    # Checks with big closures fill most of the disk: TrevRPC's /nix alone passes 37 GiB
+    # before compression. That leaves ~12 GiB, compressed, for the images and caches kept
+    # between jobs.
     minFreeGiB = 52;
     # nothing else is on the volume, and it has ~11 GiB more than all the disks
     hostMinFreeGiB = 4;

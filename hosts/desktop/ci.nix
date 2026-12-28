@@ -80,11 +80,12 @@ in
     slicePrefix = "ci-";
     # where the slots' data disks already are
     stateDirectory = "desktop-ci";
-    # Checks with big closures barely fit in the default 48 GiB: TrevRPC's needs about 40. The
-    # disks are sparse, and the workers only start a job while the desktop has room for every
-    # running VM's disk at its full size and hostMinFreeGiB on top: at most 4 x 64 GiB, the
-    # slim slots' 4 x 12 GiB and 16 GiB. The images and caches kept between jobs get the rest
-    # of each full slot's disk: ~10 GiB, since ext4's own overhead takes ~2 of the 64.
+    # Checks with big closures barely fit in the default 48 GiB: TrevRPC's needs about 40
+    # before compression, which not everything takes to equally well. The disks are sparse,
+    # and the workers only start a job while the desktop has room for every running VM's disk
+    # at its full size and hostMinFreeGiB on top: at most 4 x 64 GiB, the slim slots'
+    # 4 x 12 GiB and 16 GiB. The images and caches kept between jobs get the rest of each full
+    # slot's disk: ~12 GiB, compressed.
     dataDiskGiB = 64;
     minFreeGiB = 52;
     # whoever may log into the host may look into its VMs

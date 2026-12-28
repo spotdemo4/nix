@@ -12,8 +12,28 @@ report() {
   printf '%-63s\n' "$1" | dd of="$STATUS_DISK" conv=notrunc,fsync status=none
 }
 
+# btrfs gives whole chunks of the disk to either data or metadata. A deleted job leaves data
+# chunks that are mostly empty but still taken, and once no chunk is left for the metadata to
+# grow into, writes fail for lack of space with most of the disk free. So when fewer are left
+# than a job needs, this packs the data into fewer chunks, which gives the rest back.
+reclaim_chunks() {
+  local usage
+  if ! usage=$(btrfs filesystem usage --raw "$DATA") ||
+    [[ ! $usage =~ Device\ unallocated:[[:space:]]+([0-9]+) ]]; then
+    echo "Couldn't read how much of the data disk is unallocated" >&2
+    return 0
+  fi
+  if ((BASH_REMATCH[1] < MIN_FREE_GIB * 1024 ** 3)); then
+    btrfs balance start -dusage=50 "$DATA" >/dev/null ||
+      echo "Couldn't reclaim the data disk's mostly empty chunks" >&2
+  fi
+}
+
 # MiB the data disk has free
 free_mib() {
+  # btrfs only counts what was just deleted as free once it's synced
+  sync --file-system "$DATA"
+  reclaim_chunks
   df --output=avail --block-size=1M "$DATA" | tail -n 1 | tr -dc 0-9
 }
 
@@ -29,12 +49,6 @@ low_on_space() {
 }
 
 mkdir -p "$HOME"
-
-# ext4 keeps 5% of the disk for root by default, which the jobs' nix build users can't write
-# to. Nothing else in the VM needs it, so the jobs get it. It's only space, so a job can run
-# without it.
-tune2fs -m 0 "$(findmnt --noheadings --output SOURCE "$DATA")" >/dev/null ||
-  echo "Couldn't free the data disk's reserved blocks" >&2
 
 # A VM stopped mid-job leaves its containers in podman's store on the data disk, where they
 # would hold space until removed. Every job leaves volumes too: the runner names its own, and
