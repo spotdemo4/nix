@@ -55,6 +55,7 @@ in
         "log"
         "lua"
         "neocmake"
+        "nim"
         "nix"
         "odin"
         "oxc"
