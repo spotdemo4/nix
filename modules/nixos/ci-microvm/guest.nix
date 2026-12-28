@@ -80,8 +80,10 @@ let
     ]
     ++ (with pkgs; [
       coreutils
+      e2fsprogs
       forgejo-runner
       jq
+      util-linux
     ]);
     runtimeEnv = {
       CONFIG = runnerConfig;

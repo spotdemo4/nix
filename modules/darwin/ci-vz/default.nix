@@ -308,7 +308,7 @@ in
 
     minFreeGiB = mkOption {
       type = types.ints.positive;
-      default = 32;
+      default = 40;
       description = ''
         Free space on the data disk that each job starts with. Before a job, the guest
         removes all images when the disk has less, and then the actions caches if that

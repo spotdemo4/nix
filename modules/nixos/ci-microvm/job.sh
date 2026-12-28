@@ -30,10 +30,17 @@ low_on_space() {
 
 mkdir -p "$HOME"
 
+# ext4 keeps 5% of the disk for root by default, which the jobs' nix build users can't write
+# to. Nothing else in the VM needs it, so the jobs get it. It's only space, so a job can run
+# without it.
+tune2fs -m 0 "$(findmnt --noheadings --output SOURCE "$DATA")" >/dev/null ||
+  echo "Couldn't free the data disk's reserved blocks" >&2
+
 # A VM stopped mid-job leaves its containers in podman's store on the data disk, where they
-# would hold space until removed
+# would hold space until removed. Every job leaves volumes too: the runner names its own, and
+# so does buildx, and podman only prunes unnamed ones without --all.
 podman rm --all --force --volumes >/dev/null
-podman volume prune --force >/dev/null
+podman volume prune --all --force >/dev/null
 
 # What earlier jobs left on the data disk stays for the next ones, as long as every job
 # still starts with MIN_FREE_GIB free for its container's /nix store: the images go first,

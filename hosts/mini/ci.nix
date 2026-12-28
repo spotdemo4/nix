@@ -68,6 +68,7 @@ in
       memoryMiB = 6 * 1024;
       # Sparse, and keeps at most dataDiskGiB - minFreeGiB between jobs
       dataDiskGiB = 64;
+      minFreeGiB = 52;
       # nix-fast-build starts one evaluation worker per CPU Python sees, which is all of the
       # VM's; at around 2 GB each, this keeps a job's workers within the VM's memory
       runnerEnvs.PYTHON_CPU_COUNT = "2";

@@ -416,7 +416,7 @@ in
       vcpus = 4;
       memoryMiB = 7 * 1024;
       dataDiskGiB = 48;
-      minFreeGiB = 32;
+      minFreeGiB = 40;
     }
     // {
       enable = mkEnableOption "Forgejo CI jobs in per-job microVMs";
