@@ -23,7 +23,7 @@ in
 {
   options.trev.containers.radarr = {
     enable = mkEnableOption "Radarr container";
-    image = mkImageOption "lscr.io/linuxserver/radarr:7.1.2@sha256:70ac2568d013c5dbdd19c4d44096aa21bf6bd4f72df1c0acbb5a032074b3ca3d";
+    image = mkImageOption "lscr.io/linuxserver/radarr:7.1.2@sha256:19c62708aa10459ab1a71261e0b3d4827f619a08a6b0d9b10deea854b587f25a";
     uid = mkOption {
       type = types.int;
       default = 1000;
