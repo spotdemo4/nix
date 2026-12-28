@@ -2,8 +2,8 @@
 { lib }:
 rec {
   gitea = [
-    "ubuntu-latest:docker://gitea/runner-images:ubuntu-latest@sha256:84d1dc7112959c55e75b4c91d6c8877d2a03a8bdbe7f0d3fdcd2b54924dd90ce"
-    "ubuntu-24.04:docker://gitea/runner-images:ubuntu-24.04@sha256:103891f133c66b47951861b1af639d729946b2ace417eec815b3fd7cf9732d9d"
+    "ubuntu-latest:docker://gitea/runner-images:ubuntu-latest@sha256:7f78df4a612b7a6961aaab3a2433a6c2afdb8a1197ececf33322cab92aad6cb9"
+    "ubuntu-24.04:docker://gitea/runner-images:ubuntu-24.04@sha256:ad8c3a6b640493fd725c3f6b86818be8c9770939a2592011702cd0bc00cac61a"
     "ubuntu-24.04-arm:docker://gitea/runner-images:ubuntu-24.04@sha256:e34fb27ad655bf1fb20d1ae6bbb71650ca29f286b3cf67e3e86dd91a90fd2976" # arch=arm64
     "ubuntu-26.04:docker://trev.zip/llc/runner-images:ubuntu-26.04@sha256:11f12a68cd36e8cbe6500056c354ccabaae569d822cb79aa49dac37b409392d5"
     "ubuntu-26.04-arm:docker://trev.zip/llc/runner-images:ubuntu-26.04-arm@sha256:a6701b98502b5d5c5d1d81ff8b0311d608fff4e5b7fb8081c6cb8de98b0fbbb7" # arch=arm64

@@ -25,7 +25,7 @@ in
   options.trev.containers.p2pool = {
     enable = mkEnableOption "the P2Pool container";
 
-    image = mkImageOption "ghcr.io/sethforprivacy/p2pool:v4.18@sha256:b6f8ae2fbe76ae6cff95ec70f6024f839e0066fc887f7c336d27c1167b6e702e";
+    image = mkImageOption "ghcr.io/sethforprivacy/p2pool:v4.19@sha256:c89ea5062f187f5e5cdf5bd5ec882dedda99591c023bac21af046d5bb33eb13c";
 
     wallet = mkOption {
       type = types.str;
