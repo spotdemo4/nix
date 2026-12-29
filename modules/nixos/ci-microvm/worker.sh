@@ -13,8 +13,7 @@
 # HOST_MIN_FREE_MIB (free space to leave on the disk under STATE, or empty to not check it),
 # AVAILABLE_LABELS (a command that prints the names of the labels whose jobs can run right now,
 # one a line, or empty when that's always all of LABELS),
-# HOLD_DIRECTORY (where the host's update holds off new jobs, or empty without one), PS (the
-# ps the update records its start time with),
+# CURRENT_WORKER (a link to this worker in the host's current configuration),
 # INTERVAL and WORKERS are set by the Nix wrapper, and SLOT by the service.
 #
 # It runs on Linux hosts (modules/nixos/ci-microvm) and macOS hosts (modules/darwin/ci-vz),
@@ -22,6 +21,9 @@
 
 # writeShellApplication sets errexit, but command substitutions drop it without this.
 shopt -s inherit_errexit
+
+# the host may switch to another configuration while this runs, so resolved now
+self=$(readlink -e "$0")
 
 # expand the cpuset list the idle check samples, like 8-9,24-25, into /proc/stat names
 cores=()
@@ -80,27 +82,17 @@ cores_idle() {
   ((host * 100 <= MAX_BUSY * (total2 - total1)))
 }
 
-# Succeeds while the host's update holds off new jobs, since its switch could restart this
-# worker and cancel the job: while a file in HOLD_DIRECTORY names a running process (the
-# update's) by its PID, and holds that process's start time as PS gives it, so a process that
-# took the PID of an update that was killed before it could remove its file doesn't count.
-updating() {
-  [[ -n $HOLD_DIRECTORY ]] || return 1
-  local file started
-  for file in "$HOLD_DIRECTORY"/*; do
-    [[ -f $file ]] || continue
-    # in UTC and the C locale, like the update writes it
-    started=$(LC_ALL=C TZ=UTC "$PS" -o lstart= -p "${file##*/}" 2>/dev/null) || continue
-    if [[ -n $started && $started == "$(<"$file")" ]]; then
-      return 0
-    fi
-  done
-  return 1
+# Succeeds once the host has switched to a configuration with a different worker. A switch
+# leaves this one running, since stopping it would cancel its job.
+outdated() {
+  local current
+  # fails when the configuration has no such worker, whose service the switch stops anyway
+  current=$(readlink -e "$CURRENT_WORKER") || return 1
+  [[ $current != "$self" ]]
 }
 
-# succeeds while the host asks for no new jobs, such as during an update or before a suspend
+# succeeds while the host asks for no new jobs, such as before a suspend
 held() {
-  updating && return 0
   [[ -n $WAIT_WHILE ]] && "$WAIT_WHILE"
 }
 
@@ -459,6 +451,14 @@ sleep $(((SLOT - 1) * INTERVAL / WORKERS))
 
 failures=0
 while ! $stopping; do
+  # No job is running here, or claimed, so this is when to make way for the new worker, which
+  # the service manager starts in its place. Until the switch gets to reloading the service
+  # manager, that's this one again, which exits again.
+  if outdated; then
+    echo "The host has a new version of this worker, so restarting"
+    break
+  fi
+
   if held || ! cores_idle || ! claimed=$(claim_job); then
     sleep "$INTERVAL" &
     wait $! || true
@@ -479,10 +479,7 @@ while ! $stopping; do
   fi
   no_room=false
 
-  # An update may have started holding jobs off since the check before the claim: registering
-  # can take a while, and the update only checks a minute after it starts holding that no job
-  # is running. Checking right before the VM starts leaves it no window.
-  if $stopping || ! prepare || ! register || updating; then
+  if $stopping || ! prepare || ! register; then
     release_disk
     rmdir "$CLAIMS/$handle"
     $stopping || sleep "$INTERVAL"

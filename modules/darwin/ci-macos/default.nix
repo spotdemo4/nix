@@ -34,9 +34,6 @@
 let
   inherit (lib) mkEnableOption mkOption types;
   cfg = config.trev.ciMacos;
-  # whether the host's updates (modules/darwin/update, which only some hosts import) can
-  # hold off new jobs while they switch
-  updates = options ? trev.update && config.trev.update.enable;
 
   inherit (cfg) user uid;
   home = "/Users/${user}";
@@ -46,6 +43,8 @@ let
   claims = "${stateDirectory}/claims";
   log = "${stateDirectory}/worker.log";
   label = "${config.launchd.labelPrefix}.ci-macos";
+  # under /etc, the worker in the current configuration
+  currentWorker = "ci-macos/worker";
   # Only the user loads it, from its own LaunchAgents rather than /Library/LaunchAgents, which
   # every user's session would load
   agent = "${home}/Library/LaunchAgents/${label}.plist";
@@ -191,9 +190,7 @@ let
       ''}";
       # the worker's disk check takes Linux's flock
       HOST_MIN_FREE_MIB = "";
-      HOLD_DIRECTORY = if updates then config.trev.update.holdDirectory else "";
-      # the same as the update's (modules/darwin/update)
-      PS = "/bin/ps";
+      CURRENT_WORKER = "/etc/${currentWorker}";
     };
     text = builtins.readFile ../../nixos/ci-microvm/worker.sh;
   };
@@ -255,6 +252,9 @@ let
       Label = label;
       # /nix is its own volume, which may not be mounted yet when macOS logs the user in. Claims
       # only keep workers from taking the same job, and there's one.
+      # Activation restarts the agent when this file changes, which would cancel its job, so it
+      # has no store paths. The worker exits between two jobs once it's not the current one.
+      # It has to know which one it is, so it's run by the path the link has now.
       ProgramArguments = [
         "/bin/sh"
         "-c"
@@ -262,7 +262,7 @@ let
           /bin/wait4path /nix/store &&
             /bin/rm -rf ${claims} &&
             /bin/mkdir -p ${claims} ${state} &&
-            exec ${lib.getExe worker}
+            exec "$(/usr/bin/readlink -f /etc/${currentWorker})"
         ''
       ];
       EnvironmentVariables.SLOT = "1";
@@ -482,7 +482,7 @@ in
     idleCheck = mkOption {
       type = types.package;
       readOnly = true;
-      description = "Command that succeeds while no VM is running, for updates to wait for.";
+      description = "Command that succeeds while no VM is running, for garbage collection to wait for.";
     };
   };
 
@@ -495,7 +495,18 @@ in
 
       nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "tart";
 
-      environment.systemPackages = lib.mapAttrsToList imageBuild cfg.images ++ lib.optional ssh sshProxy;
+      environment = {
+        systemPackages = lib.mapAttrsToList imageBuild cfg.images ++ lib.optional ssh sshProxy;
+        etc = {
+          ${currentWorker}.source = lib.getExe worker;
+
+          # rotate the worker's log at 10 MB, keeping 3
+          "newsyslog.d/ci-macos.conf".text = ''
+            # logfilename        [owner:group]  mode count size when flags
+            ${log}  ${user}:staff  640  3     10240 *    NJ
+          '';
+        };
+      };
 
       # A regular account in staff, as GitHub's macOS runners' is, but not an admin
       users = {
@@ -515,12 +526,6 @@ in
       # The worker loads the VMs' firewall rules before each VM
       security.sudo.extraConfig = ''
         ${user} ALL = (root) NOPASSWD: ${lib.getExe config.trev.ciFirewall}
-      '';
-
-      # rotate the worker's log at 10 MB, keeping 3
-      environment.etc."newsyslog.d/ci-macos.conf".text = ''
-        # logfilename        [owner:group]  mode count size when flags
-        ${log}  ${user}:staff  640  3     10240 *    NJ
       '';
 
       # nix-darwin only installs launch agents for the primary user, or in /Library/LaunchAgents
@@ -623,10 +628,9 @@ in
       '';
     })
 
-    # Automatic updates wait for running jobs, which a switch that restarts their workers
-    # would cancel, and hold off new ones (worker.sh) until their switch is done
+    # Garbage collection waits until no job is running
     (lib.optionalAttrs (options ? trev.update) {
-      trev.update.idle.checks = lib.mkIf cfg.enable [ [ (lib.getExe cfg.idleCheck) ] ];
+      trev.update.gc.idle.checks = lib.mkIf cfg.enable [ [ (lib.getExe cfg.idleCheck) ] ];
     })
   ];
 }

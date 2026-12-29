@@ -20,13 +20,13 @@ let
       config.systemd.package
     ];
     text = ''
-      # Not idle unless logind says none of them holds a blocking inhibitor: a switch could
-      # restart them. logind lists each inhibitor as [what, who, why, mode, uid, pid].
+      # Not idle unless logind says none of them holds a blocking inhibitor. It lists each
+      # one as [what, who, why, mode, uid, pid].
       inhibitors=$(busctl call --json=short org.freedesktop.login1 /org/freedesktop/login1 \
         org.freedesktop.login1.Manager ListInhibitors) || exit 1
       held=0
       jq -e --args 'any(.data[0][]; .[3] == "block" and IN(.[1]; $ARGS.positional[]))' \
-        ${lib.escapeShellArgs cfg.idle.busyInhibitors} <<<"$inhibitors" >/dev/null || held=$?
+        ${lib.escapeShellArgs cfg.gc.idle.busyInhibitors} <<<"$inhibitors" >/dev/null || held=$?
       # jq -e exits 1 when none is held, 0 when one is, and higher when it fails
       ((held == 1)) || exit 1
       uid=$(id -u ${lib.escapeShellArg cfg.user})
@@ -67,64 +67,51 @@ in
       description = "Interval between update checks used to recover missed notifications.";
     };
 
-    idle = {
-      enable = lib.mkEnableOption "" // {
-        description = ''
-          Whether automatic updates wait until the host has been idle for
-          {option}`trev.update.idle.minutes` before switching. The `update` command
-          always updates right away.
-        '';
-      };
-
-      minutes = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 15;
-        description = "How long the host has to stay idle before an automatic update switches.";
-      };
-
-      busyInhibitors = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ "T3 Code" ];
-        description = ''
-          Programs, by the name they give logind (the WHO column of `systemd-inhibit --list`),
-          that keep the host busy while they hold a blocking inhibitor of any kind, such as
-          T3 Code while its agents are working: a switch may restart them.
-        '';
-      };
-
-      checks = lib.mkOption {
-        type = lib.types.listOf (lib.types.nonEmptyListOf lib.types.str);
-        default = [ ];
-        example = lib.literalExpression ''[ [ "bench-run" "--idle" ] ]'';
-        description = ''
-          Commands, each an argument list, that exit 0 while the host is idle. They're checked
-          every minute, on top of one that none of
-          {option}`trev.update.idle.busyInhibitors` holds a blocking inhibitor, and that the
-          user is idle according to hypridle, or isn't running it. Modules add their own,
-          such as the CI workers' check that no job is running.
-        '';
-      };
-    };
-
-    holdDirectory = lib.mkOption {
-      type = lib.types.str;
-      default = "/run/trev-update/hold";
-      readOnly = true;
-      description = ''
-        Directory where an automatic update holds off new CI jobs from its last idle check to
-        the end of its switch, and the update command for its switch. CI workers start no job
-        while a file in it names a running process.
-      '';
-    };
-
     gc = {
       enable = lib.mkEnableOption "" // {
         default = true;
         description = ''
-          Whether automatic updates also collect garbage, and optimise the Nix store, once
-          every {option}`trev.update.gc.intervalDays`. They do so after waiting for the host
-          to be idle, and only after a successful switch.
+          Whether to collect garbage, and optimise the Nix store, once every
+          {option}`trev.update.gc.intervalDays`, unless the last update failed.
         '';
+      };
+
+      idle = {
+        enable = lib.mkEnableOption "" // {
+          description = ''
+            Whether to wait until the host has been idle for
+            {option}`trev.update.gc.idle.minutes` before collecting garbage. Updates never
+            wait.
+          '';
+        };
+
+        minutes = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = 15;
+          description = "How long the host has to stay idle before garbage is collected.";
+        };
+
+        busyInhibitors = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ "T3 Code" ];
+          description = ''
+            Programs, by the name they give logind (the WHO column of `systemd-inhibit --list`),
+            that keep the host busy while they hold a blocking inhibitor of any kind, such as
+            T3 Code while its agents are working.
+          '';
+        };
+
+        checks = lib.mkOption {
+          type = lib.types.listOf (lib.types.nonEmptyListOf lib.types.str);
+          default = [ ];
+          example = lib.literalExpression ''[ [ "bench-run" "--idle" ] ]'';
+          description = ''
+            Commands, each an argument list, that exit 0 while the host is idle. They're checked
+            every minute, on top of one that none of
+            {option}`trev.update.gc.idle.busyInhibitors` holds a blocking inhibitor, and that
+            the user is idle according to hypridle, or isn't running it.
+          '';
+        };
       };
 
       intervalDays = lib.mkOption {
@@ -167,7 +154,10 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       example = lib.literalExpression ''[ "flock" "/run/my-work.lock" ]'';
-      description = "Command prefix the switch runs under, e.g. to keep other work off the host while it switches.";
+      description = ''
+        Command prefix that switches and garbage collections run under, e.g. to keep other work
+        off the host meanwhile.
+      '';
     };
   };
 
@@ -178,14 +168,12 @@ in
       stateDirectory = "/var/lib/trev-update";
 
       retryFile = "${stateDirectory}/retry";
-      # under /etc, the current generation's updater, for runs of an older one to switch to
-      currentUpdater = "trev-update/update";
 
       # idle while every check is
       idleCheck = pkgs.writeShellApplication {
         name = "update-idle-check";
         text = lib.concatMapStringsSep "\n" (check: "${lib.escapeShellArgs check} || exit 1") (
-          [ [ (lib.getExe sessionCheck) ] ] ++ cfg.idle.checks
+          [ [ (lib.getExe sessionCheck) ] ] ++ cfg.gc.idle.checks
         );
       };
 
@@ -210,8 +198,8 @@ in
             (builtins.readFile ./switch.sh);
       };
 
-      gc = pkgs.writeShellApplication {
-        name = "update-gc";
+      collect = pkgs.writeShellApplication {
+        name = "update-gc-collect";
 
         runtimeInputs = [
           pkgs.coreutils
@@ -259,26 +247,14 @@ in
               "@directory@"
               "@stateDirectory@"
               "@retryFile@"
-              "@waitForIdle@"
-              "@idleMinutes@"
-              "@idleCheck@"
               "@wrapper@"
               "@inhibit@"
               "@switch@"
-              "@gcEnable@"
-              "@gcIntervalDays@"
-              "@gc@"
-              "@current@"
-              "@holdDirectory@"
-              "@ps@"
             ]
             [
               "/etc/nixos"
               (lib.escapeShellArg stateDirectory)
               (lib.escapeShellArg retryFile)
-              (lib.boolToString cfg.idle.enable)
-              (toString cfg.idle.minutes)
-              (lib.getExe idleCheck)
               (lib.escapeShellArgs cfg.wrapper)
               (lib.escapeShellArgs [
                 "systemd-inhibit"
@@ -287,15 +263,38 @@ in
                 "--why=Updating NixOS"
               ])
               (lib.getExe switch)
-              (lib.boolToString cfg.gc.enable)
-              (toString cfg.gc.intervalDays)
-              (lib.getExe gc)
-              (lib.escapeShellArg "/etc/${currentUpdater}")
-              (lib.escapeShellArg cfg.holdDirectory)
-              # the same as the CI workers'
-              (lib.escapeShellArg "${pkgs.procps}/bin/ps")
             ]
             (builtins.readFile ../../../lib/update/update.sh);
+      };
+
+      gc = pkgs.writeShellApplication {
+        name = "update-gc";
+
+        runtimeInputs = [ pkgs.coreutils ];
+
+        text =
+          lib.replaceStrings
+            [
+              "@stateDirectory@"
+              "@retryFile@"
+              "@intervalDays@"
+              "@waitForIdle@"
+              "@idleMinutes@"
+              "@idleCheck@"
+              "@wrapper@"
+              "@collect@"
+            ]
+            [
+              (lib.escapeShellArg stateDirectory)
+              (lib.escapeShellArg retryFile)
+              (toString cfg.gc.intervalDays)
+              (lib.boolToString cfg.gc.idle.enable)
+              (toString cfg.gc.idle.minutes)
+              (lib.getExe idleCheck)
+              (lib.escapeShellArgs cfg.wrapper)
+              (lib.getExe collect)
+            ]
+            (builtins.readFile ../../../lib/update/gc.sh);
       };
 
       updateListener = pkgs.writeShellApplication {
@@ -374,6 +373,7 @@ in
           exec journalctl --boot --pager-end \
             --identifier update \
             --identifier update-listener \
+            --identifier update-gc \
             "$@"
         '';
       };
@@ -387,13 +387,10 @@ in
           lib.optional (cfg.gc.enable && cfg.gc.optimise && config.nix.optimise.automatic)
             "trev.update.gc.optimise and nix.optimise.automatic both optimise the Nix store; disable one of them";
 
-      environment = {
-        systemPackages = [
-          updateNow
-          updateLogs
-        ];
-        etc.${currentUpdater}.source = lib.getExe updater;
-      };
+      environment.systemPackages = [
+        updateNow
+        updateLogs
+      ];
 
       services.displayManager.sessionPackages = lib.optional cfg.session.enable updateSessionDesktop;
 
@@ -417,7 +414,7 @@ in
           # started by the update listener
           "update@" = updateService "Update NixOS to revision %i" " %i";
           # started by the update command
-          update-now = updateService "Update NixOS without waiting for the host to be idle" " --now";
+          update-now = updateService "Update NixOS from the update command" "";
 
           update-listener = {
             description = "Listen for NixOS update notifications";
@@ -431,17 +428,42 @@ in
               ExecStart = "${updateListener}/bin/update-listener";
             };
           };
+        }
+        // lib.optionalAttrs cfg.gc.enable {
+          update-gc = {
+            description = "Collect garbage once it's due and the host is idle";
+            serviceConfig = {
+              # A switch that changes it restarts it. Unlike a oneshot's, that restart doesn't
+              # wait for it to finish, which would keep the switch waiting for an idle host.
+              Type = "exec";
+              StateDirectory = "trev-update";
+              ExecStart = lib.getExe gc;
+            };
+          };
         };
 
-      systemd.timers.update = {
-        description = "Fallback NixOS update check";
-        wantedBy = [ "timers.target" ];
-        timerConfig = {
-          # OnUnitInactiveSec only counts from a run of update.service since boot, so
-          # without this the timer never fires after a reboot
-          OnBootSec = "15min";
-          OnUnitInactiveSec = cfg.fallbackInterval;
-          RandomizedDelaySec = "1h";
+      systemd.timers = {
+        update = {
+          description = "Fallback NixOS update check";
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            # OnUnitInactiveSec only counts from a run of update.service since boot, so
+            # without this the timer never fires after a reboot
+            OnBootSec = "15min";
+            OnUnitInactiveSec = cfg.fallbackInterval;
+            RandomizedDelaySec = "1h";
+          };
+        };
+      }
+      // lib.optionalAttrs cfg.gc.enable {
+        update-gc = {
+          description = "Check whether garbage collection is due";
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnBootSec = "30min";
+            OnUnitInactiveSec = "1d";
+            RandomizedDelaySec = "1h";
+          };
         };
       };
     };

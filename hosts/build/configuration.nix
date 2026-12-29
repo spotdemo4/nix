@@ -21,6 +21,7 @@ in
   imports = [
     ./hardware.nix
     ./containers.nix
+    ./restarts.nix
     (self + /modules/nixos/niks3)
     (self + /modules/nixos/podman-secrets)
     (self + /modules/nixos/spindle)
@@ -256,9 +257,8 @@ in
       enable = true;
       inherit hostname;
       user = "trev";
-      # The CI workers (containers.nix) add a check that no job is running, since switching
-      # restarts a worker when it changed, which cancels its job
-      idle = {
+      # The CI workers (containers.nix) add a check that no job is running
+      gc.idle = {
         enable = true;
         minutes = 5;
       };

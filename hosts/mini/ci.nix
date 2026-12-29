@@ -23,9 +23,8 @@ let
 in
 {
   trev = {
-    # The CI workers add checks that no job is running, since switching restarts a worker
-    # when it changed, which cancels its job
-    update.idle = {
+    # The CI workers add checks that no job is running
+    update.gc.idle = {
       enable = true;
       minutes = 5;
     };

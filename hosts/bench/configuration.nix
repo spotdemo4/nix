@@ -119,7 +119,7 @@ in
     enable = true;
     inherit hostname;
     user = "trev";
-    idle = {
+    gc.idle = {
       enable = true;
       checks = [
         [
@@ -128,8 +128,9 @@ in
         ]
       ];
     };
-    # switch like a benchmark on every core: once running CI jobs finish, and keeping
-    # benchmarks and new CI jobs waiting until it's done
+    # Switch and collect garbage like a benchmark on every core: once running benchmarks and
+    # CI jobs finish, and keeping new ones waiting until it's done. Other hosts switch right
+    # away, but here that would skew a running benchmark.
     wrapper = [
       (lib.getExe config.bench.run)
       "--cores"

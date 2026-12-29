@@ -32,8 +32,9 @@
 # - With hostCache, the host serves its Nix store as a binary cache to the VMs (and only to
 #   them), which jobs try before any other cache, so paths the host has don't come from the
 #   internet. Jobs may read every path in the host's store.
-# - Stopping a worker (including on a deploy that changes it) shuts its VM down, which
-#   cancels its job. Updates can wait for no VM to be running with idleCheck.
+# - Stopping a worker shuts its VM down, which cancels its job. So a switch that changes a
+#   worker leaves it running: it exits once it's between two jobs, and systemd starts the new
+#   one. Only a switch that removes a worker stops it.
 {
   config,
   inputs,
@@ -44,9 +45,6 @@
   ...
 }:
 let
-  # whether the host's updates (modules/nixos/update, which only some hosts import) can hold
-  # off new jobs while they switch
-  updates = options ? trev.update && config.trev.update.enable;
   inherit (lib)
     mkEnableOption
     mkIf
@@ -72,6 +70,21 @@ let
   );
   unit = slot: "ci-microvm-${toString slot}";
   slice = slot: "${cfg.slicePrefix}${toString slot}";
+  # under /etc, a slot's worker in the current configuration, for a running one to compare with
+  currentWorker = slot: "ci-microvm/worker-${toString slot}";
+
+  # A slot's service, except for its worker
+  serviceConfig = slot: {
+    Slice = "${slice slot}.slice";
+    StateDirectory = "${cfg.stateDirectory}/${toString slot}";
+    StateDirectoryMode = "0700";
+    Restart = "always";
+    RestartSec = 10;
+    # Only the worker gets SIGTERM, and shuts its VM down so the guest's runner can
+    # cancel its job; systemd kills what's left once TimeoutStopSec is up
+    KillMode = "mixed";
+    TimeoutStopSec = 150;
+  };
 
   # the CPU numbers in a cpuset list like 8-9,24-25
   expandCpus =
@@ -255,9 +268,10 @@ let
         LAUNCHER = if pool.launcher == null then "" else pool.launcher;
         PREPARE = "";
         HOST_MIN_FREE_MIB = cfg.hostMinFreeGiB * 1024;
-        HOLD_DIRECTORY = if updates then config.trev.update.holdDirectory else "";
-        # the same as the update's (modules/nixos/update)
-        PS = "${pkgs.procps}/bin/ps";
+        CURRENT_WORKER = "/etc/${currentWorker slot}";
+        # not used by the worker, but makes it a different one when its service changes, so it
+        # restarts for that too
+        SERVICE = builtins.hashString "sha256" (builtins.toJSON (serviceConfig slot));
       };
       text = builtins.readFile ./worker.sh;
     };
@@ -283,6 +297,13 @@ let
     '';
   };
 
+  # Keeps the VMs from forwarding anything while the rules that limit it are replaced, which
+  # happens while jobs run
+  firewallGuard = ''
+    for cmd in iptables ip6tables; do
+      $cmd -w -C FORWARD -i ci-tap+ -j DROP 2>/dev/null || $cmd -w -I FORWARD -i ci-tap+ -j DROP
+    done
+  '';
   # Run by the NixOS firewall when the host has it, or by a service of their own otherwise
   firewallStart = ''
     for cmd in iptables ip6tables; do
@@ -317,8 +338,16 @@ let
     iptables -w -t nat -N ci-microvm-nat 2>/dev/null || iptables -w -t nat -F ci-microvm-nat
     iptables -w -t nat -C POSTROUTING -j ci-microvm-nat 2>/dev/null || iptables -w -t nat -A POSTROUTING -j ci-microvm-nat
     iptables -w -t nat -A ci-microvm-nat -s ${subnet} ! -d ${subnet} -j MASQUERADE
+
+    # the rules are complete, so what firewallGuard or firewallStop put in front of them can go
+    for cmd in iptables ip6tables; do
+      $cmd -w -D FORWARD -i ci-tap+ -j DROP 2>/dev/null || true
+    done
   '';
+  # Leaves firewallGuard's rule, so VMs that still run have no network: a reload of the NixOS
+  # firewall stops and starts it
   firewallStop = ''
+    ${firewallGuard}
     for cmd in iptables ip6tables; do
       $cmd -w -D INPUT -i ci-tap+ -j DROP 2>/dev/null || true
       $cmd -w -D FORWARD -j ci-microvm-fwd 2>/dev/null || true
@@ -580,7 +609,7 @@ in
       idleCheck = mkOption {
         type = types.package;
         readOnly = true;
-        description = "Command that succeeds while no worker runs a VM, which the host's automatic updates wait for.";
+        description = "Command that succeeds while no worker runs a VM, which the host's garbage collection waits for.";
       };
     };
 
@@ -626,7 +655,15 @@ in
         text = "! pgrep -u ${user} >/dev/null";
       };
 
-      environment.systemPackages = lib.optional ssh sshProxy;
+      environment = {
+        systemPackages = lib.optional ssh sshProxy;
+        etc = lib.listToAttrs (
+          map (
+            { slot, ... }@slotConfig:
+            lib.nameValuePair (currentWorker slot) { source = lib.getExe (worker slotConfig); }
+          ) slots
+        );
+      };
 
       services.harmonia.cache = mkIf cfg.hostCache.enable {
         enable = true;
@@ -686,17 +723,10 @@ in
                   (if firewallService then "ci-microvm-firewall.service" else "firewall.service")
                 ];
                 environment.SLOT = toString slot;
-                serviceConfig = {
-                  Slice = "${slice slot}.slice";
+                # the worker restarts itself, between two jobs
+                restartIfChanged = false;
+                serviceConfig = serviceConfig slot // {
                   ExecStart = lib.getExe (worker slotConfig);
-                  StateDirectory = "${cfg.stateDirectory}/${toString slot}";
-                  StateDirectoryMode = "0700";
-                  Restart = "always";
-                  RestartSec = 10;
-                  # Only the worker gets SIGTERM, and shuts its VM down so the guest's runner can
-                  # cancel its job; systemd kills what's left once TimeoutStopSec is up
-                  KillMode = "mixed";
-                  TimeoutStopSec = 150;
                 };
               }
             ) slots
@@ -712,6 +742,13 @@ in
               };
               script = firewallStart;
               preStop = firewallStop;
+              # The workers require it, so stopping it would stop them, and cancel their jobs
+              reloadIfChanged = true;
+              reload = ''
+                ${firewallGuard}
+                iptables -w -D INPUT ${sshRule} 2>/dev/null || true
+                ${firewallStart}
+              '';
             };
           };
       };
@@ -728,10 +765,9 @@ in
       boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = true;
     })
 
-    # Automatic updates wait for running jobs, which a switch that restarts their workers
-    # would cancel, and hold off new ones (worker.sh) until their switch is done
+    # Garbage collection waits until no job is running
     (lib.optionalAttrs (options ? trev.update) {
-      trev.update.idle.checks = mkIf cfg.enable [ [ (lib.getExe cfg.idleCheck) ] ];
+      trev.update.gc.idle.checks = mkIf cfg.enable [ [ (lib.getExe cfg.idleCheck) ] ];
     })
   ];
 }

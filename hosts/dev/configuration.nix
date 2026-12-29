@@ -181,6 +181,20 @@ in
     };
   };
 
+  # T3 Code shows that its agents are working with a sleep inhibitor, which keeps it from being
+  # restarted meanwhile (modules/home-manager/t3code). logind only lets users with a local
+  # session take one by default, and nobody has one here.
+  security.polkit = {
+    enable = true;
+    extraConfig = ''
+      polkit.addRule(function (action, subject) {
+        if (action.id == "org.freedesktop.login1.inhibit-block-sleep" && subject.user == "trev") {
+          return polkit.Result.YES;
+        }
+      });
+    '';
+  };
+
   age.secrets = lib.mapAttrs (_: file: {
     inherit file;
     owner = "trev";

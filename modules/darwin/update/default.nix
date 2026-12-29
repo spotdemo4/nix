@@ -14,15 +14,13 @@ let
   cfg = config.trev.update;
   stateDirectory = "/var/lib/trev-update";
   retryFile = "${stateDirectory}/retry";
-  # under /etc, the current generation's updater, for runs of an older one to switch to
-  currentUpdater = "trev-update/update";
 
   # idle while every check is, and always without any
   idleCheck = pkgs.writeShellApplication {
     name = "update-idle-check";
     text = lib.concatMapStringsSep "\n" (
       check: "${lib.escapeShellArgs check} || exit 1"
-    ) cfg.idle.checks;
+    ) cfg.gc.idle.checks;
   };
   # asks the running update to check again once it's done
   pendingFile = "${stateDirectory}/pending";
@@ -30,6 +28,7 @@ let
   listenerLabel = "${config.launchd.labelPrefix}.update-listener";
   updateLog = "/var/log/update.log";
   listenerLog = "/var/log/update-listener.log";
+  gcLog = "/var/log/update-gc.log";
   # nix-darwin doesn't manage Nix itself (e.g. with Determinate), so use the installer's
   nixBin =
     if config.nix.enable then "${config.nix.package}/bin" else "/nix/var/nix/profiles/default/bin";
@@ -65,8 +64,8 @@ let
     '';
   };
 
-  gc = pkgs.writeShellApplication {
-    name = "update-gc";
+  collect = pkgs.writeShellApplication {
+    name = "update-gc-collect";
     runtimeInputs = [ pkgs.sqlite ];
     text = ''
       PATH="$PATH:${nixBin}"
@@ -93,41 +92,54 @@ let
           "@directory@"
           "@stateDirectory@"
           "@retryFile@"
-          "@waitForIdle@"
-          "@idleMinutes@"
-          "@idleCheck@"
           "@wrapper@"
           "@inhibit@"
           "@switch@"
-          "@gcEnable@"
-          "@gcIntervalDays@"
-          "@gc@"
-          "@current@"
-          "@holdDirectory@"
-          "@ps@"
         ]
         [
           (lib.escapeShellArg cfg.directory)
           (lib.escapeShellArg stateDirectory)
           (lib.escapeShellArg retryFile)
-          (lib.boolToString cfg.idle.enable)
-          (toString cfg.idle.minutes)
-          (lib.getExe idleCheck)
           (lib.escapeShellArgs cfg.wrapper)
           (lib.escapeShellArgs [
             "/usr/bin/caffeinate"
             "-i"
           ])
           (lib.getExe switch)
-          (lib.boolToString cfg.gc.enable)
-          (toString cfg.gc.intervalDays)
-          (lib.getExe gc)
-          (lib.escapeShellArg "/etc/${currentUpdater}")
-          (lib.escapeShellArg cfg.holdDirectory)
-          # the same as the CI workers'
-          (lib.escapeShellArg "/bin/ps")
         ]
         (builtins.readFile ../../../lib/update/update.sh);
+  };
+
+  # what the garbage collection daemon runs, once a day
+  gc = pkgs.writeShellApplication {
+    name = "update-gc";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      mkdir -p ${lib.escapeShellArg stateDirectory}
+    ''
+    +
+      lib.replaceStrings
+        [
+          "@stateDirectory@"
+          "@retryFile@"
+          "@intervalDays@"
+          "@waitForIdle@"
+          "@idleMinutes@"
+          "@idleCheck@"
+          "@wrapper@"
+          "@collect@"
+        ]
+        [
+          (lib.escapeShellArg stateDirectory)
+          (lib.escapeShellArg retryFile)
+          (toString cfg.gc.intervalDays)
+          (lib.boolToString cfg.gc.idle.enable)
+          (toString cfg.gc.idle.minutes)
+          (lib.getExe idleCheck)
+          (lib.escapeShellArgs cfg.wrapper)
+          (lib.getExe collect)
+        ]
+        (builtins.readFile ../../../lib/update/gc.sh);
   };
 
   # what the update daemon runs, by the fallback interval or when the listener starts it
@@ -178,14 +190,14 @@ let
         exec sudo "$0" "$@"
       fi
       mkdir -p ${lib.escapeShellArg stateDirectory}
-      exec ${lib.getExe updater} --now
+      exec ${lib.getExe updater}
     '';
   };
 
   updateLogs = pkgs.writeShellApplication {
     name = "update-logs";
     text = ''
-      exec tail -n 200 -F ${updateLog} ${listenerLog}
+      exec tail -n 200 -F ${updateLog} ${listenerLog} ${gcLog}
     '';
   };
 
@@ -227,51 +239,38 @@ in
       description = "Seconds between update checks used to recover missed notifications.";
     };
 
-    idle = {
-      enable = lib.mkEnableOption "" // {
-        description = ''
-          Whether automatic updates wait until the host has been idle for
-          {option}`trev.update.idle.minutes` before switching. The `update` command
-          always updates right away.
-        '';
-      };
-
-      minutes = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 15;
-        description = "How long the host has to stay idle before an automatic update switches.";
-      };
-
-      checks = lib.mkOption {
-        type = lib.types.listOf (lib.types.nonEmptyListOf lib.types.str);
-        default = [ ];
-        description = ''
-          Commands, each an argument list, that exit 0 while the host is idle, checked every
-          minute. Modules add their own, such as the CI workers' check that no job is running.
-          Without any, the host is always idle.
-        '';
-      };
-    };
-
-    holdDirectory = lib.mkOption {
-      type = lib.types.str;
-      default = "/var/run/trev-update/hold";
-      readOnly = true;
-      description = ''
-        Directory where an automatic update holds off new CI jobs from its last idle check to
-        the end of its switch, and the update command for its switch. CI workers start no job
-        while a file in it names a running process.
-      '';
-    };
-
     gc = {
       enable = lib.mkEnableOption "" // {
         default = true;
         description = ''
-          Whether automatic updates also collect garbage, and optimise the Nix store, once
-          every {option}`trev.update.gc.intervalDays`. They do so after waiting for the host
-          to be idle, and only after a successful switch.
+          Whether to collect garbage, and optimise the Nix store, once every
+          {option}`trev.update.gc.intervalDays`, unless the last update failed.
         '';
+      };
+
+      idle = {
+        enable = lib.mkEnableOption "" // {
+          description = ''
+            Whether to wait until the host has been idle for
+            {option}`trev.update.gc.idle.minutes` before collecting garbage. Updates never
+            wait.
+          '';
+        };
+
+        minutes = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = 15;
+          description = "How long the host has to stay idle before garbage is collected.";
+        };
+
+        checks = lib.mkOption {
+          type = lib.types.listOf (lib.types.nonEmptyListOf lib.types.str);
+          default = [ ];
+          description = ''
+            Commands, each an argument list, that exit 0 while the host is idle, checked every
+            minute. Without any, the host is always idle.
+          '';
+        };
       };
 
       intervalDays = lib.mkOption {
@@ -300,7 +299,10 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       example = lib.literalExpression ''[ "/usr/bin/nice" ]'';
-      description = "Command prefix the switch runs under, e.g. to keep other work off the host while it switches.";
+      description = ''
+        Command prefix that switches and garbage collections run under, e.g. to keep other work
+        off the host meanwhile.
+      '';
     };
   };
 
@@ -311,17 +313,15 @@ in
         updateLogs
         updateDaemon
         updateListener
-      ];
+      ]
+      ++ lib.optional cfg.gc.enable gc;
 
-      etc = {
-        ${currentUpdater}.source = lib.getExe updater;
-
-        "newsyslog.d/update.conf".text = ''
-          # logfilename  [owner:group]  mode count size when flags
-          ${updateLog}  root:wheel  644  3     10240 *    NJ
-          ${listenerLog}  root:wheel  644  3     10240 *    NJ
-        '';
-      };
+      etc."newsyslog.d/update.conf".text = ''
+        # logfilename  [owner:group]  mode count size when flags
+        ${updateLog}  root:wheel  644  3     10240 *    NJ
+        ${listenerLog}  root:wheel  644  3     10240 *    NJ
+        ${gcLog}  root:wheel  644  3     10240 *    NJ
+      '';
     };
 
     launchd.daemons = {
@@ -346,6 +346,18 @@ in
           ThrottleInterval = 10;
           StandardOutPath = listenerLog;
           StandardErrorPath = listenerLog;
+        };
+      };
+    }
+    // lib.optionalAttrs cfg.gc.enable {
+      update-gc = {
+        command = "/run/current-system/sw/bin/update-gc";
+        environment.PATH = daemonPath;
+        serviceConfig = {
+          Label = "${config.launchd.labelPrefix}.update-gc";
+          StartInterval = 24 * 60 * 60;
+          StandardOutPath = gcLog;
+          StandardErrorPath = gcLog;
         };
       };
     };

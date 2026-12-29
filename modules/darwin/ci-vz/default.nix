@@ -21,8 +21,9 @@
 #   ProxyCommand (see modules/home-manager/ssh).
 # - macOS cores can't be reserved like Linux cpusets, so the workers don't check whether
 #   the host leaves them idle.
-# - Stopping a worker (including on a switch that changes it) shuts its VM down, which
-#   cancels its job.
+# - Stopping a worker shuts its VM down, which cancels its job. So a switch that changes a
+#   worker leaves it running: it exits once it's between two jobs, and launchd starts the new
+#   one.
 {
   config,
   inputs,
@@ -35,14 +36,13 @@
 let
   inherit (lib) mkEnableOption mkOption types;
   cfg = config.trev.ciVz;
-  # whether the host's updates (modules/darwin/update, which only some hosts import) can
-  # hold off new jobs while they switch
-  updates = options ? trev.update && config.trev.update.enable;
 
   stateDirectory = "/var/lib/ci-vz";
   claims = "/var/run/ci-vz";
   label = slot: "${config.launchd.labelPrefix}.ci-vz-${toString slot}";
   log = slot: "/var/log/ci-vz-${toString slot}.log";
+  # under /etc, a worker in the current configuration
+  currentWorker = slot: "ci-vz/worker-${toString slot}";
   slots = lib.range 1 cfg.workers;
   ssh = cfg.authorizedKeys != [ ];
   # the loopback port each worker's VM's SSH server is forwarded to: 2221 for the first
@@ -236,9 +236,7 @@ let
         PREPARE = lib.getExe config.trev.ciFirewall;
         # the worker's disk check takes Linux's flock
         HOST_MIN_FREE_MIB = "";
-        HOLD_DIRECTORY = if updates then config.trev.update.holdDirectory else "";
-        # the same as the update's (modules/darwin/update)
-        PS = "/bin/ps";
+        CURRENT_WORKER = "/etc/${currentWorker slot}";
       };
       text = builtins.readFile ../../nixos/ci-microvm/worker.sh;
     };
@@ -352,7 +350,7 @@ in
     idleCheck = mkOption {
       type = types.package;
       readOnly = true;
-      description = "Command that succeeds while no worker runs a VM, for updates to wait for.";
+      description = "Command that succeeds while no worker runs a VM, for garbage collection to wait for.";
     };
   };
 
@@ -379,13 +377,17 @@ in
               Label = label slot;
               # /nix is its own volume, which may not be mounted yet at boot. /var/run is
               # emptied at boot, which also drops claims that a killed worker left.
+              # Activation restarts the daemon when its plist changes, which would cancel its
+              # job, so it has no store paths. The worker exits between two jobs once it's not
+              # the current one. It has to know which one it is, so it's run by the path the
+              # link has now.
               ProgramArguments = [
                 "/bin/sh"
                 "-c"
                 ''
                   /bin/wait4path /nix/store &&
                     /bin/mkdir -p -m 0700 ${claims} ${stateDirectory}/${toString slot} &&
-                    exec ${lib.getExe (worker slot)}
+                    exec "$(/usr/bin/readlink -f /etc/${currentWorker slot})"
                 ''
               ];
               EnvironmentVariables.SLOT = toString slot;
@@ -402,18 +404,23 @@ in
       );
 
       # rotate the workers' logs, which have their VMs' consoles too, at 10 MB, keeping 3
-      environment.etc."newsyslog.d/ci-vz.conf".text = ''
-        # logfilename        [owner:group]  mode count size when flags
-      ''
-      + lib.concatMapStrings (slot: ''
-        ${log slot}  root:wheel  640  3     10240 *    NJ
-      '') slots;
+      environment.etc =
+        lib.listToAttrs (
+          map (slot: lib.nameValuePair (currentWorker slot) { source = lib.getExe (worker slot); }) slots
+        )
+        // {
+          "newsyslog.d/ci-vz.conf".text = ''
+            # logfilename        [owner:group]  mode count size when flags
+          ''
+          + lib.concatMapStrings (slot: ''
+            ${log slot}  root:wheel  640  3     10240 *    NJ
+          '') slots;
+        };
     })
 
-    # Automatic updates wait for running jobs, which a switch that restarts their workers
-    # would cancel, and hold off new ones (worker.sh) until their switch is done
+    # Garbage collection waits until no job is running
     (lib.optionalAttrs (options ? trev.update) {
-      trev.update.idle.checks = lib.mkIf cfg.enable [ [ (lib.getExe cfg.idleCheck) ] ];
+      trev.update.gc.idle.checks = lib.mkIf cfg.enable [ [ (lib.getExe cfg.idleCheck) ] ];
     })
   ];
 }

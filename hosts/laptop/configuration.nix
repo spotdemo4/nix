@@ -321,7 +321,7 @@ in
       enable = true;
       inherit hostname;
       user = "trev";
-      idle.enable = true;
+      gc.idle.enable = true;
       session.enable = true;
     };
   };

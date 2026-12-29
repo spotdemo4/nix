@@ -9,8 +9,8 @@ let
   rm = lib.getExe' pkgs.coreutils "rm";
   # Kept while the user hasn't touched the keyboard or mouse for 5 minutes, even while
   # something holds an idle inhibitor (an agent at work, a video, the bar's toggle), for the
-  # NixOS updater's idle check (trev.update.idle). With the inhibitors counted, an agent
-  # that's always working kept the updater waiting for days.
+  # idle check of automatic garbage collection (trev.update.gc.idle), which an agent that's
+  # always working would otherwise hold off for days.
   idleFile = "idle";
   # Kept while hypridle counts down to its suspend below, which inhibitors hold off, for
   # whatever has to stop before the host suspends, such as the desktop's CI
