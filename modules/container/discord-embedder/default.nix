@@ -24,7 +24,7 @@ in
 {
   options.trev.containers.discord-embedder = {
     enable = mkEnableOption "Discord embedder container";
-    image = mkImageOption "trev.zip/llc/discord-embedder:0.20.0@sha256:d97e89842649631a2eb3ad9dddd4771049b08f1cf98eda7e33ab78928b3a6051";
+    image = mkImageOption "trev.zip/llc/discord-embedder:0.21.0@sha256:8c49f905614d6adf52bbaa07687c5c2ea3f49367881c19d32eeefe3ff221d42d";
     uid = mkOption {
       type = types.int;
       default = 1000;
