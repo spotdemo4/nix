@@ -26,8 +26,11 @@ let
         # which drops the wrapper runtime inputs, so append them again.
         # Overlapping runs share the file, so write it whole and rename it into place;
         # truncating it directly can leave the tail of a longer run behind.
+        # Bash doesn't read .zshenv, so load the session variables too, before direnv's
+        # so that a project's values win.
         command = ''
           {
+            printf '. %s\n' ${config.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh
             ${lib.getExe pkgs.direnv} export bash
             printf '\ncase ":$PATH:" in *:%s:*) ;; *) export PATH="$PATH:%s" ;; esac\n' ${claudeRuntimePath} ${claudeRuntimePath}
           } > "$CLAUDE_ENV_FILE.$$" && mv -f "$CLAUDE_ENV_FILE.$$" "$CLAUDE_ENV_FILE"
@@ -394,6 +397,9 @@ in
           CLAUDE_CODE_DISABLE_SHIP = "1";
           CLAUDE_CODE_MAX_RETRIES = "15";
           CLAUDE_CODE_MAX_OUTPUT_TOKENS = toString cfg.maxOutputTokens;
+          # Claude Code replays the login shell's aliases before every command, so zsh
+          # gives it zoxide for cd and eza for ls. Bash has no such config here.
+          CLAUDE_CODE_SHELL = lib.getExe pkgs.bashInteractive;
         };
       };
     };
