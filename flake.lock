@@ -1303,16 +1303,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1798495309,
-        "narHash": "sha256-709LalcgZGw1BpVcpbJMgwZpNvKQdS98dFdrw42Vv9E=",
-        "ref": "refs/tags/v0.9.4",
-        "rev": "21bdf3a333930de548902699272784049c96e077",
+        "lastModified": 1798668128,
+        "narHash": "sha256-ty09tHoLIabQIwcnZRWvuX5EIA1UBuh60M4UjGY5/Pg=",
+        "ref": "refs/tags/v0.9.6",
+        "rev": "94339d3570dd956cb98bbb9ae2c7a08f7cac67ce",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/trevbar"
       },
       "original": {
-        "ref": "refs/tags/v0.9.4",
+        "ref": "refs/tags/v0.9.6",
         "shallow": true,
         "type": "git",
         "url": "https://trev.zip/llc/trevbar"

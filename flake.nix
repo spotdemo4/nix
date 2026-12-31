@@ -110,7 +110,7 @@
 
     # trevbar
     trevbar = {
-      url = "git+https://trev.zip/llc/trevbar?ref=refs/tags/v0.9.4&shallow=1";
+      url = "git+https://trev.zip/llc/trevbar?ref=refs/tags/v0.9.6&shallow=1";
       inputs = {
         systems.follows = "systems";
         nixpkgs.follows = "nixpkgs";
