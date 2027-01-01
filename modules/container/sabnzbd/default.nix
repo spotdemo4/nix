@@ -29,7 +29,7 @@ in
 {
   options.trev.containers.sabnzbd = {
     enable = mkEnableOption "SABnzbd container";
-    image = mkImageOption "lscr.io/linuxserver/sabnzbd:5.2.0@sha256:361b58afad0cd626c467b70ee96380e8d06b7770146d5013271245fa3cc9590a";
+    image = mkImageOption "lscr.io/linuxserver/sabnzbd:5.2.1@sha256:dfadf85afbfbc13e93454e6f281cfdfc0ede61f91430274c095d35905862466b";
     uid = mkOption {
       type = types.int;
       default = 1000;
